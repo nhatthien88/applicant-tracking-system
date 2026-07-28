@@ -16,7 +16,7 @@ import java.util.Date;
 //@RequiredArgsConstructor
 public class JwtService {
     private final JwtProperties jwtProperties;
-    private SecretKey secretKey;
+    private final SecretKey secretKey;
 
     public JwtService(JwtProperties jwtProperties) {
         this.jwtProperties = jwtProperties;
@@ -27,7 +27,7 @@ public class JwtService {
 
         this.secretKey = Keys.hmacShaKeyFor(keyBytes);
     }
-    public String generationAccessToken(UserDetails userDetails){
+    public String generateAccessToken(UserDetails userDetails){
         Instant issuedAt = Instant.now();
 
         Instant expiresAt = issuedAt.plusMillis(
