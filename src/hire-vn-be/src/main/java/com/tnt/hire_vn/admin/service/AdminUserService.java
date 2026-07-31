@@ -9,10 +9,17 @@ import com.tnt.hire_vn.user.entity.UserProfile;
 import com.tnt.hire_vn.user.enums.UserRole;
 import com.tnt.hire_vn.user.repository.UserProfileRepository;
 import com.tnt.hire_vn.user.repository.UserRepository;
-import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -57,4 +64,41 @@ public class AdminUserService {
             throw new InvalidStaffRoleException(role);
         }
     }
+
+    @Transactional(readOnly = true)
+    public Page<AdminUserResponse> getUsers(Pageable pageable){
+        Page<User> userPage = userRepository.findAll(pageable);
+
+        if (userPage.isEmpty()) {
+            return Page.empty(pageable);
+        }
+
+        List<Long> userIds = userPage.getContent()
+                .stream()
+                .map(User::getId)
+                .toList();
+
+        Map<Long, UserProfile> profilesByUserId =
+                userProfileRepository.findByUserIdIn(userIds)
+                        .stream()
+                        .collect(Collectors.toMap(
+                                profile -> profile.getUser().getId(),
+                                Function.identity()
+                        ));
+
+        return userPage.map(  user -> {
+                UserProfile profile = profilesByUserId.get(user.getId());
+
+                return new AdminUserResponse(
+                user.getId(),
+                user.getEmail(),
+                profile != null ? profile.getFullName() : null,
+                user.getRole(),
+                user.isActive(),
+                user.getCreatedAt()
+            );
+        });
+    }
+
+
 }
