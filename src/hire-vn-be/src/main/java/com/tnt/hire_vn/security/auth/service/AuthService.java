@@ -8,14 +8,16 @@ import com.tnt.hire_vn.security.jwt.JwtProperties;
 import com.tnt.hire_vn.security.jwt.JwtService;
 import com.tnt.hire_vn.security.userdetails.CustomUserDetails;
 import com.tnt.hire_vn.user.entity.User;
+import com.tnt.hire_vn.user.entity.UserProfile;
 import com.tnt.hire_vn.user.enums.UserRole;
+import com.tnt.hire_vn.user.repository.UserProfileRepository;
 import com.tnt.hire_vn.user.repository.UserRepository;
+import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.userdetails.UserDetails;
-import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
@@ -27,6 +29,8 @@ public class AuthService {
         private final JwtProperties jwtProperties;
         private final UserRepository userRepository;
         private final PasswordEncoder passwordEncoder;
+        private final UserProfileRepository userProfileRepository;
+
 
         public AuthResponse login(LoginRequest request){
             Authentication authentication =
@@ -43,6 +47,7 @@ public class AuthService {
             return AuthResponse.of(accessToken, jwtProperties.tokenExpiration());
         }
 
+        @Transactional
         public AuthResponse register(RegisterRequest request){
             String normalizedEmail = request.email().trim().toLowerCase();
 
@@ -57,6 +62,13 @@ public class AuthService {
                     .build();
 
             User savedUser = userRepository.save(user);
+            UserProfile userProfile = UserProfile.builder()
+                                    .user(savedUser)
+                                    .fullName(request.fullName().trim())
+                                    .build();
+
+            userProfileRepository.save(userProfile);
+
 
             UserDetails userDetails =
                     new CustomUserDetails(savedUser);
