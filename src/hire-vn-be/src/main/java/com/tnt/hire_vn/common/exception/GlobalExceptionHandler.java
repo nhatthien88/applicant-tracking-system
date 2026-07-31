@@ -28,4 +28,31 @@ public class GlobalExceptionHandler {
                 .status(status)
                 .body(response);
     }
+
+    @ExceptionHandler(InvalidStaffRoleException.class)
+    public ResponseEntity<ErrorResponse> handleInvalidStaffRole(
+            InvalidStaffRoleException exception,
+            HttpServletRequest request
+    ){
+        ErrorResponse response = new ErrorResponse(
+                HttpStatus.BAD_REQUEST.value(),
+                HttpStatus.BAD_REQUEST.getReasonPhrase(),
+                exception.getMessage(),
+                request.getRequestURI(),
+                Instant.now()
+        );
+        return ResponseEntity
+                .status(HttpStatus.BAD_REQUEST)
+                .body(response);
+    }
+
+    @ExceptionHandler(Exception.class)
+    public ResponseEntity<ErrorResponse> handleGeneral(Exception ex, HttpServletRequest request) {
+        HttpStatus status = HttpStatus.INTERNAL_SERVER_ERROR;
+        return ResponseEntity.status(status).body(
+                new ErrorResponse(status.value(), status.getReasonPhrase(),
+                        "Unexpected error", request.getRequestURI(), Instant.now())
+        );
+    }
+
 }
