@@ -25,3 +25,12 @@ security:
   jwt:
     secret: ${JWT_SECRET}
     token-expiration: ${TOKEN_EXPIRATION:900000}
+
+
+app:
+  bootstrap:
+    admin:
+      enabled: ${ADMIN_BOOTSTRAP_ENABLED:false}
+      email: ${ADMIN_EMAIL:}
+      password: ${ADMIN_PASSWORD:}
+      full-name: ${ADMIN_FULL_NAME:Admin}
