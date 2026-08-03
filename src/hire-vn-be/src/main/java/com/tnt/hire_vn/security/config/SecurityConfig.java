@@ -58,6 +58,7 @@ public class SecurityConfig {
                 .authorizeHttpRequests(authrize -> authrize
                         .requestMatchers("/api/auth/**").permitAll()
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
+                        .requestMatchers("/api/hr/**").hasRole("HR")
                         .anyRequest().authenticated()
                 )
                 .authenticationProvider(authenticationProvider())

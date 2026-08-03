@@ -4,6 +4,8 @@
 .env.*
 !.env.example
 
+AGENTS.md
+
 # Secrets
 application-local.properties
 application-local.yml
