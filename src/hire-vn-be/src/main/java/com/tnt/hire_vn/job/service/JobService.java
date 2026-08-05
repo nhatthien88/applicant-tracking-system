@@ -6,6 +6,7 @@ import com.tnt.hire_vn.common.exception.ResourceNotFoundException;
 import com.tnt.hire_vn.job.dto.CreateJobRequest;
 import com.tnt.hire_vn.job.dto.JobResponse;
 import com.tnt.hire_vn.job.entity.Job;
+import com.tnt.hire_vn.job.enums.JobStatus;
 import com.tnt.hire_vn.job.repository.JobRepository;
 import com.tnt.hire_vn.user.entity.User;
 import com.tnt.hire_vn.user.enums.UserRole;
@@ -21,6 +22,19 @@ import org.springframework.transaction.annotation.Transactional;
 public class JobService {
     private final JobRepository jobRepository;
     private final UserRepository userRepository;
+
+    @Transactional(readOnly = true)
+    public Page<JobResponse> getAllOpenJobs(Pageable pageable){
+        return jobRepository.findByJobStatus(JobStatus.OPEN, pageable).map(this::toJobResponse);
+    }
+
+    @Transactional(readOnly = true)
+    public JobResponse getJobDetail(Long jobId){
+        Job job = jobRepository.findByIdAndJobStatus(jobId, JobStatus.OPEN)
+                .orElseThrow(() -> new ResourceNotFoundException("Job", jobId));
+        return toJobResponse(job);
+    }
+
 
     @Transactional
     public JobResponse createJob(Long hrId, CreateJobRequest request){

@@ -19,4 +19,6 @@ public interface JobRepository extends JpaRepository<Job, Long> {
     Page<Job> findByHr_IdAndJobStatus(Long hrId, JobStatus jobStatus, Pageable pageable);
 
     Optional<Job> findByIdAndHr_Id(Long jobId, Long hrId);
+
+    Optional<Job> findByIdAndJobStatus(Long jobId, JobStatus jobStatus);
 }
