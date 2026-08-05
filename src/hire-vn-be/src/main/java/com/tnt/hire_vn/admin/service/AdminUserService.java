@@ -2,8 +2,8 @@ package com.tnt.hire_vn.admin.service;
 
 import com.tnt.hire_vn.admin.dto.AdminUserResponse;
 import com.tnt.hire_vn.admin.dto.CreateStaffUserRequest;
-import com.tnt.hire_vn.common.exception.EmailAlreadyExistsException;
-import com.tnt.hire_vn.common.exception.InvalidStaffRoleException;
+import com.tnt.hire_vn.common.exception.BadRequestException;
+import com.tnt.hire_vn.common.exception.ConflictException;
 import com.tnt.hire_vn.user.entity.User;
 import com.tnt.hire_vn.user.entity.UserProfile;
 import com.tnt.hire_vn.user.enums.UserRole;
@@ -34,7 +34,7 @@ public class AdminUserService {
         String nomalizedEmail = request.email().trim().toLowerCase();
 
         if(userRepository.existsByEmail(nomalizedEmail)){
-            throw new EmailAlreadyExistsException(nomalizedEmail);
+            throw new ConflictException("Email already exists: " + nomalizedEmail);
         }
         User user = User.builder()
                         .email(nomalizedEmail)
@@ -61,7 +61,9 @@ public class AdminUserService {
     private void validateStaffRole(UserRole role) {
         if (role != UserRole.HR
                 && role != UserRole.INTERVIEWER) {
-            throw new InvalidStaffRoleException(role);
+            throw new BadRequestException(
+                    "Role '" + role + "' is not allowed. Admin can only create HR or INTERVIEWER accounts"
+            );
         }
     }
 

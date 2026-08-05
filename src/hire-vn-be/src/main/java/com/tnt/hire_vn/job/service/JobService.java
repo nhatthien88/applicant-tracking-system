@@ -1,6 +1,8 @@
 package com.tnt.hire_vn.job.service;
 
 
+import com.tnt.hire_vn.common.exception.ForbiddenActionException;
+import com.tnt.hire_vn.common.exception.ResourceNotFoundException;
 import com.tnt.hire_vn.job.dto.CreateJobRequest;
 import com.tnt.hire_vn.job.dto.JobResponse;
 import com.tnt.hire_vn.job.entity.Job;
@@ -8,11 +10,11 @@ import com.tnt.hire_vn.job.repository.JobRepository;
 import com.tnt.hire_vn.user.entity.User;
 import com.tnt.hire_vn.user.enums.UserRole;
 import com.tnt.hire_vn.user.repository.UserRepository;
-import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
-import org.springframework.security.access.AccessDeniedException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
-import java.util.NoSuchElementException;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @RequiredArgsConstructor
@@ -23,14 +25,13 @@ public class JobService {
     @Transactional
     public JobResponse createJob(Long hrId, CreateJobRequest request){
         User hr = userRepository.findById(hrId)
-                .orElseThrow(() ->
-                        new NoSuchElementException("Hr user not found whit id: " + hrId)
-                );
+                .orElseThrow(() -> new ResourceNotFoundException("Hr", hrId));
+
         if(hr.getRole() != UserRole.HR){
-            throw new IllegalArgumentException("Only Hr user can create jobs");
+            throw new ForbiddenActionException("Only Hr user can create jobs");
         }
         if (!hr.isActive()) {
-            throw new AccessDeniedException("Inactive HR account cannot create jobs");
+            throw new ForbiddenActionException("Inactive HR account cannot create jobs");
         }
 
         Job job = Job.builder()
@@ -49,6 +50,19 @@ public class JobService {
 
     }
 
+    @Transactional(readOnly = true)
+    public Page<JobResponse> getMyJobs(Long hrId, Pageable pageable){
+        return jobRepository.findByHr_Id(hrId, pageable).map(this::toJobResponse);
+    }
+
+    @Transactional(readOnly = true)
+    public JobResponse getMyJobDetail(Long hrId, Long jobId){
+        Job job =  jobRepository.findByIdAndHr_Id(jobId, hrId)
+                .orElseThrow(() -> new ResourceNotFoundException("Job", jobId));
+                return toJobResponse(job);
+    }
+
+
     private JobResponse toJobResponse(Job job) {
         return new JobResponse(
                 job.getId(),
@@ -64,19 +78,6 @@ public class JobService {
                 job.getUpdatedAt()
         );
     }
-
-
-
-
-
-
-
-
-
-
-
-
-
     private String normalizeNullableText(String value) {
         if (value == null || value.isBlank()) {
             return null;

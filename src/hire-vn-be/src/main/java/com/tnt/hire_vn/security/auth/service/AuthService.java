@@ -1,6 +1,6 @@
 package com.tnt.hire_vn.security.auth.service;
 
-import com.tnt.hire_vn.common.exception.EmailAlreadyExistsException;
+import com.tnt.hire_vn.common.exception.ConflictException;
 import com.tnt.hire_vn.security.auth.dto.AuthResponse;
 import com.tnt.hire_vn.security.auth.dto.LoginRequest;
 import com.tnt.hire_vn.security.auth.dto.RegisterRequest;
@@ -52,7 +52,7 @@ public class AuthService {
             String normalizedEmail = request.email().trim().toLowerCase();
 
             if(userRepository.existsByEmail(normalizedEmail)){
-                throw new EmailAlreadyExistsException(normalizedEmail);
+                throw new ConflictException("Email already exists: " + normalizedEmail);
             }
             User user = User.builder()
                     .email(normalizedEmail)
