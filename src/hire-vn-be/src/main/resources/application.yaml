@@ -34,3 +34,10 @@ app:
       email: ${ADMIN_EMAIL:}
       password: ${ADMIN_PASSWORD:}
       full-name: ${ADMIN_FULL_NAME:Admin}
+  
+storage:
+  bucket: ${STORAGE_BUCKET}
+  region: ${STORAGE_REGION:auto}
+  endpoint: ${STORAGE_ENDPOINT}
+  access-key: ${STORAGE_ACCESS_KEY}
+  secret-key: ${STORAGE_SECRET_KEY}

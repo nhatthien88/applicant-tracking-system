@@ -9,7 +9,7 @@ Hệ thống quản lý tuyển dụng (ATS) tích hợp AI nhằm tự động 
 - **Frontend:** Next.js (React + TypeScript)
 - **Backend:** Spring Boot, JPA/Hibernate
 - **Cơ sở dữ liệu:** PostgreSQL
-- **Xử lý tài liệu & AI:** Apache PDFBox (đọc văn bản), Claude API (trích xuất thực thể), pgvector (lưu trữ và truy vấn vector, semantic search)
+- **Xử lý tài liệu & AI:** Apache PDFBox, Claude API, pgvector
 - **Triển khai:** Docker, Docker Compose
 
 ## Cấu trúc thư mục
@@ -18,8 +18,8 @@ Hệ thống quản lý tuyển dụng (ATS) tích hợp AI nhằm tự động 
 - `docs/phan-tich/`: Tài liệu SRS, Use Case, Business Rules.
 - `docs/thiet-ke/`: ERD, Database Schema, Architecture.
 - `docs/weekly/`: Nhật ký tiến độ làm việc hàng tuần.
-- `src/backend/`: Mã nguồn Spring Boot backend.
-- `src/frontend/`: Mã nguồn Next.js frontend.
-- `database/`: Các file SQL và Flyway migration.
+- `src/hire-vn-be/`: Mã nguồn Spring Boot backend.
+- `src/hire-vn-fe/`: Mã nguồn Next.js frontend.
+- `database/`: Các file SQL
 
 ## Hướng dẫn cài đặt và chạy (Sẽ cập nhật):
