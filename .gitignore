@@ -52,7 +52,6 @@ logs/
 
 # Uploaded CV files
 uploads/
-storage/
 tmp/
 
 # Test coverage

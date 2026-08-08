@@ -14,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.util.List;
 import java.util.UUID;
 
 @Service
@@ -59,6 +60,22 @@ public class ResumeService {
             throw new BadRequestException("Cannot read Resume file");
         }
     }
+    @Transactional
+    public void deleteResume(Long candidateId, Long resumeId){
+        Resume resume = resumeRepository.findByIdAndCandidate_Id(resumeId, candidateId)
+                .orElseThrow(() -> new ResourceNotFoundException("Resume", resumeId));
+        storageService.delete(resume.getFilePath());
+        resumeRepository.delete(resume);
+    }
+
+    @Transactional(readOnly = true)
+    public List<ResumeResponse> getResumes(Long candidateId){
+        return resumeRepository.findByCandidate_IdOrderByCreatedAtDesc(candidateId)
+                .stream()
+                .map(this::toResumeResponse)
+                .toList();
+    }
+
 
     private void validateFile(MultipartFile file){
         if(file == null || file.isEmpty()){
