@@ -1,4 +1,4 @@
-```gitignore
+
 # Environment variables
 .env
 .env.*
@@ -6,6 +6,11 @@
 
 AGENTS.md
 TIEN_DO_DU_AN.md
+QUY_DINH_DU_AN.md
+# Local project context PDFs
+BRD_DeTai09_TrichXuatCV.pdf
+MoTa_DeTai09_TrichXuatCV_updated.pdf
+QuyDinh_Code_DoAnNganh_2526HK3.pdf
 
 # Secrets
 application-local.properties
