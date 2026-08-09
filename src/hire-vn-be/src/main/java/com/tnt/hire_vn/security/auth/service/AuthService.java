@@ -31,6 +31,12 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final UserProfileRepository userProfileRepository;
 
+    /**
+     * Authenticates a user by email and password and issues an access token.
+     *
+     * @param request login credentials
+     * @return authentication response with bearer token and expiration
+     */
     public AuthResponse login(LoginRequest request) {
         Authentication authentication =
                 authenticationManager.authenticate(
@@ -42,6 +48,13 @@ public class AuthService {
         return AuthResponse.of(accessToken, jwtProperties.tokenExpiration());
     }
 
+    /**
+     * Registers a candidate account and creates its profile.
+     *
+     * @param request candidate registration data
+     * @return authentication response with bearer token and expiration
+     * @throws ConflictException when the email is already used
+     */
     @Transactional
     public AuthResponse register(RegisterRequest request) {
         String normalizedEmail = request.email().trim().toLowerCase();

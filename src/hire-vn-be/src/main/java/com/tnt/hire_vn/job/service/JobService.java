@@ -22,11 +22,24 @@ public class JobService {
     private final JobRepository jobRepository;
     private final UserRepository userRepository;
 
+    /**
+     * Returns open jobs visible to candidates.
+     *
+     * @param pageable pagination and sorting options
+     * @return paged open job responses
+     */
     @Transactional(readOnly = true)
     public Page<JobResponse> getAllOpenJobs(Pageable pageable) {
         return jobRepository.findByJobStatus(JobStatus.OPEN, pageable).map(this::toJobResponse);
     }
 
+    /**
+     * Returns detail of an open job visible to candidates.
+     *
+     * @param jobId job id to find
+     * @return job detail response
+     * @throws ResourceNotFoundException when the job does not exist or is not open
+     */
     @Transactional(readOnly = true)
     public JobResponse getJobDetail(Long jobId) {
         Job job =
@@ -36,6 +49,15 @@ public class JobService {
         return toJobResponse(job);
     }
 
+    /**
+     * Creates a job for an active HR account.
+     *
+     * @param hrId HR user id creating the job
+     * @param request job creation data
+     * @return created job response
+     * @throws ResourceNotFoundException when the HR user does not exist
+     * @throws ForbiddenActionException when the user is not HR or the account is inactive
+     */
     @Transactional
     public JobResponse createJob(Long hrId, CreateJobRequest request) {
         User hr =
@@ -66,11 +88,26 @@ public class JobService {
         return toJobResponse(savedJob);
     }
 
+    /**
+     * Returns jobs created by an HR user.
+     *
+     * @param hrId HR user id
+     * @param pageable pagination and sorting options
+     * @return paged job responses
+     */
     @Transactional(readOnly = true)
     public Page<JobResponse> getMyJobs(Long hrId, Pageable pageable) {
         return jobRepository.findByHr_Id(hrId, pageable).map(this::toJobResponse);
     }
 
+    /**
+     * Returns detail of a job owned by an HR user.
+     *
+     * @param hrId HR user id
+     * @param jobId job id to find
+     * @return job detail response
+     * @throws ResourceNotFoundException when the job does not exist or is not owned by the HR user
+     */
     @Transactional(readOnly = true)
     public JobResponse getMyJobDetail(Long hrId, Long jobId) {
         Job job =

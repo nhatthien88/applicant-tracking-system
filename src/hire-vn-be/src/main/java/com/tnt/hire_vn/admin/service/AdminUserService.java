@@ -27,6 +27,14 @@ public class AdminUserService {
     private final UserProfileRepository userProfileRepository;
     private final PasswordEncoder passwordEncoder;
 
+    /**
+     * Creates an HR or interviewer staff account.
+     *
+     * @param request staff account creation data
+     * @return created staff user response
+     * @throws BadRequestException when the requested role is not allowed
+     * @throws ConflictException when the email is already used
+     */
     @Transactional
     public AdminUserResponse createStaffUser(CreateStaffUserRequest request) {
         validateStaffRole(request.role());
@@ -65,6 +73,12 @@ public class AdminUserService {
         }
     }
 
+    /**
+     * Returns users with their profile names for admin management.
+     *
+     * @param pageable pagination and sorting options
+     * @return paged admin user responses
+     */
     @Transactional(readOnly = true)
     public Page<AdminUserResponse> getUsers(Pageable pageable) {
         Page<User> userPage = userRepository.findAll(pageable);

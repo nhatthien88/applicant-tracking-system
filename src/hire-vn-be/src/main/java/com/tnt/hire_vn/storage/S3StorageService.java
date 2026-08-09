@@ -15,6 +15,15 @@ public class S3StorageService implements StorageService {
     private final S3Client s3Client;
     private final StorageProperties storageProperties;
 
+    /**
+     * Uploads an object to S3-compatible storage.
+     *
+     * @param objectKey storage object key
+     * @param inputStream object content stream
+     * @param contentLength object content length in bytes
+     * @param contentType object MIME type
+     * @return stored object key
+     */
     @Override
     public String upload(
             String objectKey, InputStream inputStream, long contentLength, String contentType) {
@@ -31,6 +40,11 @@ public class S3StorageService implements StorageService {
         return objectKey;
     }
 
+    /**
+     * Deletes an object from S3-compatible storage.
+     *
+     * @param objectKey storage object key to delete
+     */
     @Override
     public void delete(String objectKey) {
         DeleteObjectRequest request =

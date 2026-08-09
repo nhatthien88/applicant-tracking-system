@@ -26,6 +26,16 @@ public class ResumeService {
     private final UserRepository userRepository;
     private final StorageService storageService;
 
+    /**
+     * Uploads a PDF resume for a candidate and stores its metadata.
+     *
+     * @param candidateId candidate user id
+     * @param file uploaded PDF resume file
+     * @return uploaded resume response
+     * @throws ResourceNotFoundException when the candidate does not exist
+     * @throws BadRequestException when the file is missing, invalid, too large, or upload limit is
+     *     reached
+     */
     @Transactional
     public ResumeResponse uploadResume(Long candidateId, MultipartFile file) {
         User candidate =
@@ -60,6 +70,14 @@ public class ResumeService {
         }
     }
 
+    /**
+     * Deletes a resume owned by a candidate.
+     *
+     * @param candidateId candidate user id
+     * @param resumeId resume id to delete
+     * @throws ResourceNotFoundException when the resume does not exist or is not owned by the
+     *     candidate
+     */
     @Transactional
     public void deleteResume(Long candidateId, Long resumeId) {
         Resume resume =
@@ -70,6 +88,12 @@ public class ResumeService {
         resumeRepository.delete(resume);
     }
 
+    /**
+     * Returns resumes uploaded by a candidate, newest first.
+     *
+     * @param candidateId candidate user id
+     * @return uploaded resume responses
+     */
     @Transactional(readOnly = true)
     public List<ResumeResponse> getResumes(Long candidateId) {
         return resumeRepository.findByCandidate_IdOrderByCreatedAtDesc(candidateId).stream()
