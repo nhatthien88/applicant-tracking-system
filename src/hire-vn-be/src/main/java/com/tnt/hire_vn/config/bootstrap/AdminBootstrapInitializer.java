@@ -38,30 +38,28 @@ public class AdminBootstrapInitializer implements ApplicationRunner {
 
         validateBootstrapProperties();
 
-        String normalizedEmail =
-                adminBootstrapProperties.email().trim().toLowerCase();
+        String normalizedEmail = adminBootstrapProperties.email().trim().toLowerCase();
 
         if (userRepository.existsByEmail(normalizedEmail)) {
             throw new IllegalStateException(
-                    "Cannot bootstrap admin: email already belongs to another account"
-            );
+                    "Cannot bootstrap admin: email already belongs to another account");
         }
 
-        User admin = User.builder()
-                .email(normalizedEmail)
-                .passwordHash(
-                        passwordEncoder.encode(adminBootstrapProperties.password())
-                )
-                .role(UserRole.ADMIN)
-                .isActive(true)
-                .build();
+        User admin =
+                User.builder()
+                        .email(normalizedEmail)
+                        .passwordHash(passwordEncoder.encode(adminBootstrapProperties.password()))
+                        .role(UserRole.ADMIN)
+                        .isActive(true)
+                        .build();
 
         User savedAdmin = userRepository.save(admin);
 
-        UserProfile profile = UserProfile.builder()
-                .user(savedAdmin)
-                .fullName(adminBootstrapProperties.fullName().trim())
-                .build();
+        UserProfile profile =
+                UserProfile.builder()
+                        .user(savedAdmin)
+                        .fullName(adminBootstrapProperties.fullName().trim())
+                        .build();
 
         userProfileRepository.save(profile);
 
@@ -72,22 +70,18 @@ public class AdminBootstrapInitializer implements ApplicationRunner {
         if (adminBootstrapProperties.email() == null
                 || adminBootstrapProperties.email().isBlank()) {
             throw new IllegalStateException(
-                    "ADMIN_EMAIL is required when admin bootstrap is enabled"
-            );
+                    "ADMIN_EMAIL is required when admin bootstrap is enabled");
         }
 
         if (adminBootstrapProperties.password() == null
                 || adminBootstrapProperties.password().length() < 8) {
-            throw new IllegalStateException(
-                    "ADMIN_PASSWORD must contain at least 8 characters"
-            );
+            throw new IllegalStateException("ADMIN_PASSWORD must contain at least 8 characters");
         }
 
-        if (adminBootstrapProperties.fullName()== null
+        if (adminBootstrapProperties.fullName() == null
                 || adminBootstrapProperties.fullName().isBlank()) {
             throw new IllegalStateException(
-                    "ADMIN_FULL_NAME is required when admin bootstrap is enabled"
-            );
+                    "ADMIN_FULL_NAME is required when admin bootstrap is enabled");
         }
     }
 }

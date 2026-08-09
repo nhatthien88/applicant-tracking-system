@@ -1,7 +1,6 @@
 package com.tnt.hire_vn.job.dto;
 
 import com.tnt.hire_vn.job.enums.JobStatus;
-
 import java.time.Instant;
 import java.time.LocalDate;
 
@@ -16,6 +15,4 @@ public record JobResponse(
         LocalDate deadline,
         JobStatus jobStatus,
         Instant createdAt,
-        Instant updatedAt
-) {
-}
+        Instant updatedAt) {}

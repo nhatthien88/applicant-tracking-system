@@ -27,7 +27,6 @@ public class Resume extends BaseEntity {
     @Column(name = "file_type", nullable = false, length = 20)
     private String fileType;
 
-
     @Column(name = "file_size", nullable = false)
     private Long fileSize;
 
@@ -38,5 +37,4 @@ public class Resume extends BaseEntity {
 
     @Column(name = "parsing_error", columnDefinition = "TEXT")
     private String parsingError;
-
 }

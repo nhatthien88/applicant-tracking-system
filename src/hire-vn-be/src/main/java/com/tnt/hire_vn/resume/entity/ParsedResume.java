@@ -5,11 +5,10 @@ import com.tnt.hire_vn.common.entity.BaseEntity;
 import com.tnt.hire_vn.resume.enums.ReviewStatus;
 import com.tnt.hire_vn.user.entity.User;
 import jakarta.persistence.*;
+import java.time.Instant;
 import lombok.*;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
-
-import java.time.Instant;
 
 @Entity
 @Table(name = "parsed_resumes")
@@ -61,5 +60,4 @@ public class ParsedResume extends BaseEntity {
 
     @Column(name = "reviewed_at")
     private Instant reviewedAt;
-
 }

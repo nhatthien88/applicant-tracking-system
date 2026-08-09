@@ -1,6 +1,5 @@
 package com.tnt.hire_vn.job.service;
 
-
 import com.tnt.hire_vn.common.exception.ForbiddenActionException;
 import com.tnt.hire_vn.common.exception.ResourceNotFoundException;
 import com.tnt.hire_vn.job.dto.CreateJobRequest;
@@ -24,58 +23,62 @@ public class JobService {
     private final UserRepository userRepository;
 
     @Transactional(readOnly = true)
-    public Page<JobResponse> getAllOpenJobs(Pageable pageable){
+    public Page<JobResponse> getAllOpenJobs(Pageable pageable) {
         return jobRepository.findByJobStatus(JobStatus.OPEN, pageable).map(this::toJobResponse);
     }
 
     @Transactional(readOnly = true)
-    public JobResponse getJobDetail(Long jobId){
-        Job job = jobRepository.findByIdAndJobStatus(jobId, JobStatus.OPEN)
-                .orElseThrow(() -> new ResourceNotFoundException("Job", jobId));
+    public JobResponse getJobDetail(Long jobId) {
+        Job job =
+                jobRepository
+                        .findByIdAndJobStatus(jobId, JobStatus.OPEN)
+                        .orElseThrow(() -> new ResourceNotFoundException("Job", jobId));
         return toJobResponse(job);
     }
 
-
     @Transactional
-    public JobResponse createJob(Long hrId, CreateJobRequest request){
-        User hr = userRepository.findById(hrId)
-                .orElseThrow(() -> new ResourceNotFoundException("Hr", hrId));
+    public JobResponse createJob(Long hrId, CreateJobRequest request) {
+        User hr =
+                userRepository
+                        .findById(hrId)
+                        .orElseThrow(() -> new ResourceNotFoundException("Hr", hrId));
 
-        if(hr.getRole() != UserRole.HR){
+        if (hr.getRole() != UserRole.HR) {
             throw new ForbiddenActionException("Only Hr user can create jobs");
         }
         if (!hr.isActive()) {
             throw new ForbiddenActionException("Inactive HR account cannot create jobs");
         }
 
-        Job job = Job.builder()
-                .hr(hr)
-                .title(request.title().trim())
-                .description(request.description().trim())
-                .requirements(request.requirements().trim())
-                .benefits(normalizeNullableText(request.benefits()))
-                .location(request.location().trim())
-                .deadline(request.deadline())
-                .build();
+        Job job =
+                Job.builder()
+                        .hr(hr)
+                        .title(request.title().trim())
+                        .description(request.description().trim())
+                        .requirements(request.requirements().trim())
+                        .benefits(normalizeNullableText(request.benefits()))
+                        .location(request.location().trim())
+                        .deadline(request.deadline())
+                        .build();
 
         Job savedJob = jobRepository.save(job);
 
         return toJobResponse(savedJob);
-
     }
 
     @Transactional(readOnly = true)
-    public Page<JobResponse> getMyJobs(Long hrId, Pageable pageable){
+    public Page<JobResponse> getMyJobs(Long hrId, Pageable pageable) {
         return jobRepository.findByHr_Id(hrId, pageable).map(this::toJobResponse);
     }
 
     @Transactional(readOnly = true)
-    public JobResponse getMyJobDetail(Long hrId, Long jobId){
-        Job job =  jobRepository.findByIdAndHr_Id(jobId, hrId)
-                .orElseThrow(() -> new ResourceNotFoundException("Job", jobId));
-                return toJobResponse(job);
+    public JobResponse getMyJobDetail(Long hrId, Long jobId) {
+        Job job =
+                jobRepository
+                        .findByIdAndHr_Id(jobId, hrId)
+                        .orElseThrow(() -> new ResourceNotFoundException("Job", jobId));
+        return toJobResponse(job);
     }
-
 
     private JobResponse toJobResponse(Job job) {
         return new JobResponse(
@@ -89,9 +92,9 @@ public class JobService {
                 job.getDeadline(),
                 job.getJobStatus(),
                 job.getCreatedAt(),
-                job.getUpdatedAt()
-        );
+                job.getUpdatedAt());
     }
+
     private String normalizeNullableText(String value) {
         if (value == null || value.isBlank()) {
             return null;

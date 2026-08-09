@@ -19,16 +19,14 @@ public class ProfileController {
 
     @GetMapping("profile")
     public ResponseEntity<ProfileResponse> getProfile(
-            @AuthenticationPrincipal CustomUserDetails currentUser
-            ){
+            @AuthenticationPrincipal CustomUserDetails currentUser) {
         return ResponseEntity.ok(profileService.getProfile(currentUser.getUserId()));
     }
 
     @PatchMapping("profile")
     public ResponseEntity<ProfileResponse> updateProfile(
             @AuthenticationPrincipal CustomUserDetails currentUser,
-            @Valid @RequestBody UpdateProfileRequest request
-    ){
+            @Valid @RequestBody UpdateProfileRequest request) {
         return ResponseEntity.ok(profileService.updateProfile(currentUser.getUserId(), request));
     }
 }

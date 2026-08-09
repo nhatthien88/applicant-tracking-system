@@ -4,10 +4,7 @@ import java.io.InputStream;
 
 public interface StorageService {
     String upload(
-            String objectKey,
-            InputStream inputStream,
-            long contentLength,
-            String contentType
-    );
+            String objectKey, InputStream inputStream, long contentLength, String contentType);
+
     void delete(String objectKey);
 }

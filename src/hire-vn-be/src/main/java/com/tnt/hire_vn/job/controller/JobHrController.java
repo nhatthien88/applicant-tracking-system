@@ -21,11 +21,10 @@ import org.springframework.web.bind.annotation.*;
 public class JobHrController {
     private final JobService jobService;
 
-//    @PreAuthorize("hasRole('HR')")
     @PostMapping
     public ResponseEntity<JobResponse> createJob(
             @AuthenticationPrincipal CustomUserDetails currentUser,
-            @Valid @RequestBody CreateJobRequest request){
+            @Valid @RequestBody CreateJobRequest request) {
         JobResponse response = jobService.createJob(currentUser.getUserId(), request);
 
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
@@ -34,21 +33,14 @@ public class JobHrController {
     @GetMapping
     public ResponseEntity<Page<JobResponse>> getMyJobs(
             @AuthenticationPrincipal CustomUserDetails currentUser,
-            @PageableDefault(
-                    size = 10,
-                    sort = "createdAt",
-                    direction = Sort.Direction.DESC
-            )
-            Pageable pageable ){
+            @PageableDefault(size = 10, sort = "createdAt", direction = Sort.Direction.DESC)
+                    Pageable pageable) {
         return ResponseEntity.ok(jobService.getMyJobs(currentUser.getUserId(), pageable));
     }
 
-    @GetMapping("jobdetail/{jobId}")
+    @GetMapping("{jobId}")
     public ResponseEntity<JobResponse> getMyJobDetail(
-            @AuthenticationPrincipal CustomUserDetails currentUser,
-            @PathVariable Long jobId
-    ){
+            @AuthenticationPrincipal CustomUserDetails currentUser, @PathVariable Long jobId) {
         return ResponseEntity.ok(jobService.getMyJobDetail(currentUser.getUserId(), jobId));
     }
-
 }

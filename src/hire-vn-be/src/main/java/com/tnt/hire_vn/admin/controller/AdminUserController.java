@@ -21,27 +21,16 @@ public class AdminUserController {
 
     @PostMapping
     public ResponseEntity<AdminUserResponse> createStaffUser(
-            @Valid @RequestBody CreateStaffUserRequest request
-    ) {
-        AdminUserResponse response =
-                adminUserService.createStaffUser(request);
+            @Valid @RequestBody CreateStaffUserRequest request) {
+        AdminUserResponse response = adminUserService.createStaffUser(request);
 
-        return ResponseEntity
-                .status(HttpStatus.CREATED)
-                .body(response);
+        return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
     @GetMapping
     public ResponseEntity<Page<AdminUserResponse>> getUsers(
-            @PageableDefault(
-                    size = 10,
-                    sort = "createdAt",
-                    direction = Sort.Direction.DESC
-            )
-            Pageable pageable
-    ) {
-        return ResponseEntity.ok(
-                adminUserService.getUsers(pageable)
-        );
+            @PageableDefault(size = 10, sort = "createdAt", direction = Sort.Direction.DESC)
+                    Pageable pageable) {
+        return ResponseEntity.ok(adminUserService.getUsers(pageable));
     }
 }

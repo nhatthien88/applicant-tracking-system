@@ -8,14 +8,13 @@ import com.tnt.hire_vn.resume.repository.ResumeRepository;
 import com.tnt.hire_vn.storage.StorageService;
 import com.tnt.hire_vn.user.entity.User;
 import com.tnt.hire_vn.user.repository.UserRepository;
+import java.io.IOException;
+import java.util.List;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
-
-import java.io.IOException;
-import java.util.List;
-import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
@@ -28,11 +27,13 @@ public class ResumeService {
     private final StorageService storageService;
 
     @Transactional
-    public ResumeResponse uploadResume(Long candidateId, MultipartFile file){
-        User candidate = userRepository.findById(candidateId)
-                .orElseThrow(() -> new ResourceNotFoundException("candidate", candidateId));
+    public ResumeResponse uploadResume(Long candidateId, MultipartFile file) {
+        User candidate =
+                userRepository
+                        .findById(candidateId)
+                        .orElseThrow(() -> new ResourceNotFoundException("candidate", candidateId));
 
-        if(resumeRepository.countByCandidate_Id(candidateId) >= MAX_RESUME_COUNT){
+        if (resumeRepository.countByCandidate_Id(candidateId) >= MAX_RESUME_COUNT) {
             throw new BadRequestException("Candidate can upload up to 3 resumes");
         }
         validateFile(file);
@@ -41,53 +42,53 @@ public class ResumeService {
         String objectKey = buildObjectKey(candidateId);
 
         try {
-            String filePath = storageService.upload(
-                    objectKey,
-                    file.getInputStream(),
-                    file.getSize(),
-                    "application/pdf"
-            );
-            Resume resume = Resume.builder()
-                    .candidate(candidate)
-                    .filePath(filePath)
-                    .fileName(originalFileName)
-                    .fileType(fileType)
-                    .fileSize(file.getSize())
-                    .build();
+            String filePath =
+                    storageService.upload(
+                            objectKey, file.getInputStream(), file.getSize(), "application/pdf");
+            Resume resume =
+                    Resume.builder()
+                            .candidate(candidate)
+                            .filePath(filePath)
+                            .fileName(originalFileName)
+                            .fileType(fileType)
+                            .fileSize(file.getSize())
+                            .build();
             Resume saveResume = resumeRepository.save(resume);
             return toResumeResponse(saveResume);
-        }catch (IOException exception){
+        } catch (IOException exception) {
             throw new BadRequestException("Cannot read Resume file");
         }
     }
+
     @Transactional
-    public void deleteResume(Long candidateId, Long resumeId){
-        Resume resume = resumeRepository.findByIdAndCandidate_Id(resumeId, candidateId)
-                .orElseThrow(() -> new ResourceNotFoundException("Resume", resumeId));
+    public void deleteResume(Long candidateId, Long resumeId) {
+        Resume resume =
+                resumeRepository
+                        .findByIdAndCandidate_Id(resumeId, candidateId)
+                        .orElseThrow(() -> new ResourceNotFoundException("Resume", resumeId));
         storageService.delete(resume.getFilePath());
         resumeRepository.delete(resume);
     }
 
     @Transactional(readOnly = true)
-    public List<ResumeResponse> getResumes(Long candidateId){
-        return resumeRepository.findByCandidate_IdOrderByCreatedAtDesc(candidateId)
-                .stream()
+    public List<ResumeResponse> getResumes(Long candidateId) {
+        return resumeRepository.findByCandidate_IdOrderByCreatedAtDesc(candidateId).stream()
                 .map(this::toResumeResponse)
                 .toList();
     }
 
-
-    private void validateFile(MultipartFile file){
-        if(file == null || file.isEmpty()){
+    private void validateFile(MultipartFile file) {
+        if (file == null || file.isEmpty()) {
             throw new BadRequestException("Resume is required");
         }
-        if(file.getSize() > MAX_FILE_SIZE){
+        if (file.getSize() > MAX_FILE_SIZE) {
             throw new BadRequestException("Resume file must not exceed 5MB");
         }
         if (file.getOriginalFilename() == null || file.getOriginalFilename().isBlank()) {
             throw new BadRequestException("Resume file name is required");
         }
     }
+
     private String resolveFileType(String fileName, String contentType) {
         String lowerFileName = fileName == null ? "" : fileName.toLowerCase();
 
@@ -101,7 +102,7 @@ public class ResumeService {
         return "resumes/" + candidateId + "/" + UUID.randomUUID() + ".pdf";
     }
 
-    private ResumeResponse toResumeResponse(Resume resume){
+    private ResumeResponse toResumeResponse(Resume resume) {
         return new ResumeResponse(
                 resume.getId(),
                 resume.getCandidate().getId(),
@@ -111,7 +112,6 @@ public class ResumeService {
                 resume.getFileSize(),
                 resume.getParsingStatus(),
                 resume.getCreatedAt(),
-                resume.getUpdatedAt()
-        );
+                resume.getUpdatedAt());
     }
 }

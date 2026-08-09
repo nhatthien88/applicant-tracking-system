@@ -4,16 +4,13 @@ import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.io.Decoders;
 import io.jsonwebtoken.security.Keys;
-import lombok.RequiredArgsConstructor;
+import java.time.Instant;
+import java.util.Date;
+import javax.crypto.SecretKey;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Service;
 
-import javax.crypto.SecretKey;
-import java.time.Instant;
-import java.util.Date;
-
 @Service
-//@RequiredArgsConstructor
 public class JwtService {
     private final JwtProperties jwtProperties;
     private final SecretKey secretKey;
@@ -21,18 +18,15 @@ public class JwtService {
     public JwtService(JwtProperties jwtProperties) {
         this.jwtProperties = jwtProperties;
 
-        byte[] keyBytes = Decoders.BASE64.decode(
-                jwtProperties.secret()
-        );
+        byte[] keyBytes = Decoders.BASE64.decode(jwtProperties.secret());
 
         this.secretKey = Keys.hmacShaKeyFor(keyBytes);
     }
-    public String generateAccessToken(UserDetails userDetails){
+
+    public String generateAccessToken(UserDetails userDetails) {
         Instant issuedAt = Instant.now();
 
-        Instant expiresAt = issuedAt.plusMillis(
-                jwtProperties.tokenExpiration()
-        );
+        Instant expiresAt = issuedAt.plusMillis(jwtProperties.tokenExpiration());
 
         return Jwts.builder()
                 .subject(userDetails.getUsername())
@@ -41,14 +35,12 @@ public class JwtService {
                 .signWith(secretKey)
                 .compact();
     }
+
     public String extractUsername(String token) {
         return extractAllClaims(token).getSubject();
     }
 
-    public boolean isTokenValid(
-            String token,
-            UserDetails userDetails
-    ) {
+    public boolean isTokenValid(String token, UserDetails userDetails) {
         String username = extractUsername(token);
 
         return username.equals(userDetails.getUsername())
@@ -63,10 +55,6 @@ public class JwtService {
     }
 
     private Claims extractAllClaims(String token) {
-        return Jwts.parser()
-                .verifyWith(secretKey)
-                .build()
-                .parseSignedClaims(token)
-                .getPayload();
+        return Jwts.parser().verifyWith(secretKey).build().parseSignedClaims(token).getPayload();
     }
 }

@@ -21,19 +21,13 @@ public class JobCandidateController {
 
     @GetMapping("all-jobs")
     public ResponseEntity<Page<JobResponse>> getAllOpenJobs(
-            @PageableDefault(
-                    size = 10,
-                    sort = "createdAt",
-                    direction = Sort.Direction.DESC
-            )
-            Pageable pageable
-    ){
+            @PageableDefault(size = 10, sort = "createdAt", direction = Sort.Direction.DESC)
+                    Pageable pageable) {
         return ResponseEntity.ok(jobService.getAllOpenJobs(pageable));
     }
 
     @GetMapping("{jobId}")
-    public ResponseEntity<JobResponse> getJobDetail( @PathVariable Long jobId){
+    public ResponseEntity<JobResponse> getJobDetail(@PathVariable Long jobId) {
         return ResponseEntity.ok(jobService.getJobDetail(jobId));
     }
-
 }

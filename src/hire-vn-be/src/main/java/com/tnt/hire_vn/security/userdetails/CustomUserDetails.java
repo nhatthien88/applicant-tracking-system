@@ -2,12 +2,11 @@ package com.tnt.hire_vn.security.userdetails;
 
 import com.tnt.hire_vn.user.entity.User;
 import com.tnt.hire_vn.user.enums.UserRole;
+import java.util.Collection;
+import java.util.List;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
-
-import java.util.Collection;
-import java.util.List;
 
 public class CustomUserDetails implements UserDetails {
     private final User user;
@@ -15,9 +14,11 @@ public class CustomUserDetails implements UserDetails {
     public CustomUserDetails(User user) {
         this.user = user;
     }
-    public Long getUserId(){
+
+    public Long getUserId() {
         return user.getId();
     }
+
     public UserRole getRole() {
         return user.getRole();
     }
@@ -31,14 +32,12 @@ public class CustomUserDetails implements UserDetails {
     public String getPassword() {
         return user.getPasswordHash();
     }
+
     @Override
     public Collection<? extends GrantedAuthority> getAuthorities() {
-        return List.of(
-                new SimpleGrantedAuthority(
-                        "ROLE_" + user.getRole().name()
-                )
-        );
+        return List.of(new SimpleGrantedAuthority("ROLE_" + user.getRole().name()));
     }
+
     @Override
     public boolean isEnabled() {
         return user.isActive();

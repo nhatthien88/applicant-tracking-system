@@ -6,6 +6,4 @@ public record ProfileResponse(
         String fullName,
         String phoneNumber,
         String location,
-        String personalLink
-) {
-}
+        String personalLink) {}
