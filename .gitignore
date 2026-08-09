@@ -4,6 +4,9 @@
 .env.*
 !.env.example
 
+AGENTS.md
+TIEN_DO_DU_AN.md
+
 # Secrets
 application-local.properties
 application-local.yml
@@ -49,7 +52,6 @@ logs/
 
 # Uploaded CV files
 uploads/
-storage/
 tmp/
 
 # Test coverage

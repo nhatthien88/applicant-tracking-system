@@ -1,0 +1,117 @@
+package com.tnt.hire_vn.resume.service;
+
+import com.tnt.hire_vn.common.exception.BadRequestException;
+import com.tnt.hire_vn.common.exception.ResourceNotFoundException;
+import com.tnt.hire_vn.resume.dto.ResumeResponse;
+import com.tnt.hire_vn.resume.entity.Resume;
+import com.tnt.hire_vn.resume.repository.ResumeRepository;
+import com.tnt.hire_vn.storage.StorageService;
+import com.tnt.hire_vn.user.entity.User;
+import com.tnt.hire_vn.user.repository.UserRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.io.IOException;
+import java.util.List;
+import java.util.UUID;
+
+@Service
+@RequiredArgsConstructor
+public class ResumeService {
+    private static final long MAX_RESUME_COUNT = 3;
+    private static final long MAX_FILE_SIZE = 5 * 1024 * 1024;
+
+    private final ResumeRepository resumeRepository;
+    private final UserRepository userRepository;
+    private final StorageService storageService;
+
+    @Transactional
+    public ResumeResponse uploadResume(Long candidateId, MultipartFile file){
+        User candidate = userRepository.findById(candidateId)
+                .orElseThrow(() -> new ResourceNotFoundException("candidate", candidateId));
+
+        if(resumeRepository.countByCandidate_Id(candidateId) >= MAX_RESUME_COUNT){
+            throw new BadRequestException("Candidate can upload up to 3 resumes");
+        }
+        validateFile(file);
+        String originalFileName = file.getOriginalFilename();
+        String fileType = resolveFileType(originalFileName, file.getContentType());
+        String objectKey = buildObjectKey(candidateId);
+
+        try {
+            String filePath = storageService.upload(
+                    objectKey,
+                    file.getInputStream(),
+                    file.getSize(),
+                    "application/pdf"
+            );
+            Resume resume = Resume.builder()
+                    .candidate(candidate)
+                    .filePath(filePath)
+                    .fileName(originalFileName)
+                    .fileType(fileType)
+                    .fileSize(file.getSize())
+                    .build();
+            Resume saveResume = resumeRepository.save(resume);
+            return toResumeResponse(saveResume);
+        }catch (IOException exception){
+            throw new BadRequestException("Cannot read Resume file");
+        }
+    }
+    @Transactional
+    public void deleteResume(Long candidateId, Long resumeId){
+        Resume resume = resumeRepository.findByIdAndCandidate_Id(resumeId, candidateId)
+                .orElseThrow(() -> new ResourceNotFoundException("Resume", resumeId));
+        storageService.delete(resume.getFilePath());
+        resumeRepository.delete(resume);
+    }
+
+    @Transactional(readOnly = true)
+    public List<ResumeResponse> getResumes(Long candidateId){
+        return resumeRepository.findByCandidate_IdOrderByCreatedAtDesc(candidateId)
+                .stream()
+                .map(this::toResumeResponse)
+                .toList();
+    }
+
+
+    private void validateFile(MultipartFile file){
+        if(file == null || file.isEmpty()){
+            throw new BadRequestException("Resume is required");
+        }
+        if(file.getSize() > MAX_FILE_SIZE){
+            throw new BadRequestException("Resume file must not exceed 5MB");
+        }
+        if (file.getOriginalFilename() == null || file.getOriginalFilename().isBlank()) {
+            throw new BadRequestException("Resume file name is required");
+        }
+    }
+    private String resolveFileType(String fileName, String contentType) {
+        String lowerFileName = fileName == null ? "" : fileName.toLowerCase();
+
+        if (lowerFileName.endsWith(".pdf")) {
+            return "PDF";
+        }
+        throw new BadRequestException("Only PDF resume files are allowed");
+    }
+
+    private String buildObjectKey(Long candidateId) {
+        return "resumes/" + candidateId + "/" + UUID.randomUUID() + ".pdf";
+    }
+
+    private ResumeResponse toResumeResponse(Resume resume){
+        return new ResumeResponse(
+                resume.getId(),
+                resume.getCandidate().getId(),
+                resume.getFilePath(),
+                resume.getFileName(),
+                resume.getFileType(),
+                resume.getFileSize(),
+                resume.getParsingStatus(),
+                resume.getCreatedAt(),
+                resume.getUpdatedAt()
+        );
+    }
+}
