@@ -12,12 +12,14 @@ import java.io.IOException;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class ResumeService {
     private static final long MAX_RESUME_COUNT = 3;
     private static final long MAX_FILE_SIZE = 5 * 1024 * 1024;
@@ -66,6 +68,11 @@ public class ResumeService {
             Resume saveResume = resumeRepository.save(resume);
             return toResumeResponse(saveResume);
         } catch (IOException exception) {
+            log.warn(
+                "Resume file read failed: candidateId={}, reason={}",
+                candidateId,
+                exception.getClass().getSimpleName(),
+                exception);
             throw new BadRequestException("Cannot read Resume file");
         }
     }

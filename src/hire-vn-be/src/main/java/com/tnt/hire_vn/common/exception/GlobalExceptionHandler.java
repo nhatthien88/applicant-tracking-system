@@ -2,6 +2,7 @@ package com.tnt.hire_vn.common.exception;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Instant;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.AuthenticationException;
@@ -10,6 +11,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 @RestControllerAdvice
+@Slf4j
 public class GlobalExceptionHandler {
     // 401
     @ExceptionHandler(AuthenticationException.class)
@@ -111,8 +113,15 @@ public class GlobalExceptionHandler {
 
     // 500
     @ExceptionHandler(Exception.class)
-    public ResponseEntity<ErrorResponse> handleGeneral(Exception ex, HttpServletRequest request) {
+    public ResponseEntity<ErrorResponse> handleGeneral(
+            Exception exception, HttpServletRequest request) {
         HttpStatus status = HttpStatus.INTERNAL_SERVER_ERROR;
+
+        log.error(
+                "Unhandled exception: method={}, path={}",
+                request.getMethod(),
+                request.getRequestURI(),
+                exception);
 
         ErrorResponse response =
                 new ErrorResponse(
