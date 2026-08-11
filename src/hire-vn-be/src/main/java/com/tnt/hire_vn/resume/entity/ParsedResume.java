@@ -49,6 +49,7 @@ public class ParsedResume extends BaseEntity {
     @Column(name = "raw_text", nullable = false, columnDefinition = "TEXT")
     private String rawText;
 
+    // BR-03: Parsed resume data starts pending review before it can be used for decisions.
     @Builder.Default
     @Enumerated(EnumType.STRING)
     @Column(name = "review_status", nullable = false, length = 20)

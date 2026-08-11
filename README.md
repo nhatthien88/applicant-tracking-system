@@ -1,25 +1,71 @@
-# Hệ thống quản lý tuyển dụng và trích xuất thông tin CV (ATS with Resume Parsing)
+# Hire VN - Applicant Tracking System With Resume Parsing
 
-## Giới thiệu đề tài
+## Overview
 
-Hệ thống quản lý tuyển dụng (ATS) tích hợp AI nhằm tự động hóa quy trình tuyển dụng. Hệ thống hỗ trợ tự động trích xuất thông tin từ CV (PDF/DOCX) thành dữ liệu có cấu trúc và chấm điểm độ khớp với mô tả công việc (JD) để xếp hạng ứng viên, giúp HR ra quyết định nhanh và khách quan hơn.
+Hire VN is an Applicant Tracking System (ATS) for managing recruitment workflows. The system is designed to support job posting, candidate accounts, resume upload, resume parsing, and future JD matching/ranking features.
 
-## Công nghệ sử dụng
+The main goal is to reduce manual screening work by extracting structured information from resumes and helping recruiters compare candidates against job descriptions.
 
-- **Frontend:** Next.js (React + TypeScript)
-- **Backend:** Spring Boot, JPA/Hibernate
-- **Cơ sở dữ liệu:** PostgreSQL
-- **Xử lý tài liệu & AI:** Apache PDFBox, Claude API, pgvector
-- **Triển khai:** Docker, Docker Compose
+## Tech Stack
 
-## Cấu trúc thư mục
+- Frontend: Next.js, React, TypeScript
+- Backend: Spring Boot, Spring Security, JPA/Hibernate
+- Database: PostgreSQL
+- Database migration: Flyway
+- File storage: Cloudflare R2 compatible S3 storage
+- Development environment: Docker, Docker Compose
+- Formatting: EditorConfig, Spotless Maven Plugin
 
-- `docs/BaoCao/`: Chứa các bản báo cáo theo tuần (PDF/Word).
-- `docs/phan-tich/`: Tài liệu SRS, Use Case, Business Rules.
-- `docs/thiet-ke/`: ERD, Database Schema, Architecture.
-- `docs/weekly/`: Nhật ký tiến độ làm việc hàng tuần.
-- `src/hire-vn-be/`: Mã nguồn Spring Boot backend.
-- `src/hire-vn-fe/`: Mã nguồn Next.js frontend.
-- `database/`: Các file SQL
+## Project Structure
 
-## Hướng dẫn cài đặt và chạy (Sẽ cập nhật):
+```text
+docs/                  Project documents and weekly reports
+src/hire-vn-be/        Spring Boot backend
+src/hire-vn-fe/        Next.js frontend
+docker-compose.dev.yml Development Docker Compose file
+.env.example           Root environment example for Docker services
+```
+
+## Requirements
+
+- JDK 21
+- Maven 3.9+
+- Docker Desktop
+- Node.js 20+
+
+## Environment Setup
+
+Create the root environment file from the example:
+
+```bash
+cp .env.example .env
+```
+
+Open the root .env file and update these PostgreSQL values if needed:
+
+```bash
+POSTGRES_PORT=5433
+POSTGRES_DB=hire_vn
+POSTGRES_USER=hire_vn
+POSTGRES_PASSWORD=change_me
+```
+
+**Note**: Start Docker Desktop before running Docker Compose.
+
+Start PostgreSQL with Docker Compose:
+
+```bash
+docker compose -f docker-compose.dev.yml up -d
+```
+
+Check the container status:
+
+```bash
+docker compose -f docker-compose.dev.yml ps
+```
+
+## Backend setup and run instructions are available at:
+
+```text
+src/hire-vn-be/README.md
+```

@@ -80,6 +80,7 @@ public class ResumeService {
      */
     @Transactional
     public void deleteResume(Long candidateId, Long resumeId) {
+        // BR-07: Candidate resume access is limited to the owning candidate.
         Resume resume =
                 resumeRepository
                         .findByIdAndCandidate_Id(resumeId, candidateId)
@@ -96,6 +97,7 @@ public class ResumeService {
      */
     @Transactional(readOnly = true)
     public List<ResumeResponse> getResumes(Long candidateId) {
+        // BR-07: Candidate resume list only returns records owned by the current candidate.
         return resumeRepository.findByCandidate_IdOrderByCreatedAtDesc(candidateId).stream()
                 .map(this::toResumeResponse)
                 .toList();
