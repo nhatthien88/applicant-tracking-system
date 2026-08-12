@@ -10,6 +10,7 @@ import com.tnt.hire_vn.user.entity.User;
 import com.tnt.hire_vn.user.repository.UserRepository;
 import java.io.IOException;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -24,10 +25,13 @@ public class ResumeService {
     private static final long MAX_RESUME_COUNT = 3;
     private static final long MAX_FILE_SIZE = 5 * 1024 * 1024;
     private static final String PDF_CONTENT_TYPE = "application/pdf";
+    private static final Set<String> ALLOWED_PDF_CONTENT_TYPES =
+            Set.of(PDF_CONTENT_TYPE, "application/x-pdf", "application/octet-stream");
 
     private final ResumeRepository resumeRepository;
     private final UserRepository userRepository;
     private final StorageService storageService;
+    private final ResumeParsingService resumeParsingService;
 
     /**
      * Uploads a PDF resume for a candidate and stores its metadata.
@@ -67,6 +71,7 @@ public class ResumeService {
                             .fileSize(file.getSize())
                             .build();
             Resume saveResume = resumeRepository.save(resume);
+            resumeParsingService.parseUploadedResume(saveResume, file);
             return toResumeResponse(saveResume);
         } catch (IOException exception) {
             log.warn(
@@ -126,9 +131,11 @@ public class ResumeService {
     private String resolveFileType(String fileName, String contentType) {
         String lowerFileName = fileName == null ? "" : fileName.toLowerCase();
         boolean hasPdfExtension = lowerFileName.endsWith(".pdf");
-        boolean hasPdfContentType = PDF_CONTENT_TYPE.equalsIgnoreCase(contentType);
+        boolean hasAllowedPdfContentType =
+                contentType != null
+                        && ALLOWED_PDF_CONTENT_TYPES.contains(contentType.toLowerCase());
 
-        if (hasPdfExtension && hasPdfContentType) {
+        if (hasPdfExtension && hasAllowedPdfContentType) {
             return "PDF";
         }
         throw new BadRequestException("Only PDF resume files are allowed");
