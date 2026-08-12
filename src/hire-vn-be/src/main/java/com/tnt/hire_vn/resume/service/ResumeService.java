@@ -23,6 +23,7 @@ import org.springframework.web.multipart.MultipartFile;
 public class ResumeService {
     private static final long MAX_RESUME_COUNT = 3;
     private static final long MAX_FILE_SIZE = 5 * 1024 * 1024;
+    private static final String PDF_CONTENT_TYPE = "application/pdf";
 
     private final ResumeRepository resumeRepository;
     private final UserRepository userRepository;
@@ -56,7 +57,7 @@ public class ResumeService {
         try {
             String filePath =
                     storageService.upload(
-                            objectKey, file.getInputStream(), file.getSize(), "application/pdf");
+                            objectKey, file.getInputStream(), file.getSize(), PDF_CONTENT_TYPE);
             Resume resume =
                     Resume.builder()
                             .candidate(candidate)
@@ -69,10 +70,10 @@ public class ResumeService {
             return toResumeResponse(saveResume);
         } catch (IOException exception) {
             log.warn(
-                "Resume file read failed: candidateId={}, reason={}",
-                candidateId,
-                exception.getClass().getSimpleName(),
-                exception);
+                    "Resume file read failed: candidateId={}, reason={}",
+                    candidateId,
+                    exception.getClass().getSimpleName(),
+                    exception);
             throw new BadRequestException("Cannot read Resume file");
         }
     }
@@ -124,8 +125,10 @@ public class ResumeService {
 
     private String resolveFileType(String fileName, String contentType) {
         String lowerFileName = fileName == null ? "" : fileName.toLowerCase();
+        boolean hasPdfExtension = lowerFileName.endsWith(".pdf");
+        boolean hasPdfContentType = PDF_CONTENT_TYPE.equalsIgnoreCase(contentType);
 
-        if (lowerFileName.endsWith(".pdf")) {
+        if (hasPdfExtension && hasPdfContentType) {
             return "PDF";
         }
         throw new BadRequestException("Only PDF resume files are allowed");

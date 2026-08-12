@@ -1,5 +1,6 @@
 package com.tnt.hire_vn.resume.controller;
 
+import com.tnt.hire_vn.common.dto.PageResponse;
 import com.tnt.hire_vn.resume.dto.ResumeResponse;
 import com.tnt.hire_vn.resume.service.ResumeService;
 import com.tnt.hire_vn.security.userdetails.CustomUserDetails;
@@ -12,7 +13,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 @RestController
-@RequestMapping("/api/candidate/resumes")
+@RequestMapping("/api/v1/candidate/resumes")
 @RequiredArgsConstructor
 public class ResumeController {
     private final ResumeService resumeService;
@@ -26,9 +27,9 @@ public class ResumeController {
     }
 
     @GetMapping
-    public ResponseEntity<List<ResumeResponse>> getResumes(
+    public ResponseEntity<PageResponse<ResumeResponse>> getResumes(
             @AuthenticationPrincipal CustomUserDetails currentUser) {
-        return ResponseEntity.ok(resumeService.getResumes(currentUser.getUserId()));
+        return ResponseEntity.ok(PageResponse.fromList(resumeService.getResumes(currentUser.getUserId())));
     }
 
     @DeleteMapping("{resumeId}")

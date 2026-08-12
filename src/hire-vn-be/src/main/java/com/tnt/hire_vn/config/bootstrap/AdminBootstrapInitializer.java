@@ -74,8 +74,9 @@ public class AdminBootstrapInitializer implements ApplicationRunner {
         }
 
         if (adminBootstrapProperties.password() == null
-                || adminBootstrapProperties.password().length() < 8) {
-            throw new IllegalStateException("ADMIN_PASSWORD must contain at least 8 characters");
+                || adminBootstrapProperties.password().length() < 8
+                || adminBootstrapProperties.password().length() > 72) {
+            throw new IllegalStateException("ADMIN_PASSWORD must be between 8 and 72 characters");
         }
 
         if (adminBootstrapProperties.fullName() == null

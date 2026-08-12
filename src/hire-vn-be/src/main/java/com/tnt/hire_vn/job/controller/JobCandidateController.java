@@ -1,5 +1,6 @@
 package com.tnt.hire_vn.job.controller;
 
+import com.tnt.hire_vn.common.dto.PageResponse;
 import com.tnt.hire_vn.job.dto.JobResponse;
 import com.tnt.hire_vn.job.service.JobService;
 import lombok.RequiredArgsConstructor;
@@ -14,16 +15,16 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@RequestMapping("/api/candidate/jobs")
+@RequestMapping("/api/v1/candidate/jobs")
 @RequiredArgsConstructor
 public class JobCandidateController {
     private final JobService jobService;
 
-    @GetMapping("all-jobs")
-    public ResponseEntity<Page<JobResponse>> getAllOpenJobs(
+    @GetMapping
+    public ResponseEntity<PageResponse<JobResponse>> getAllOpenJobs(
             @PageableDefault(size = 10, sort = "createdAt", direction = Sort.Direction.DESC)
                     Pageable pageable) {
-        return ResponseEntity.ok(jobService.getAllOpenJobs(pageable));
+        return ResponseEntity.ok(PageResponse.from(jobService.getAllOpenJobs(pageable)));
     }
 
     @GetMapping("{jobId}")

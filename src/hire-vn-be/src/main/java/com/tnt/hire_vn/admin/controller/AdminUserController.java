@@ -3,6 +3,7 @@ package com.tnt.hire_vn.admin.controller;
 import com.tnt.hire_vn.admin.dto.AdminUserResponse;
 import com.tnt.hire_vn.admin.dto.CreateStaffUserRequest;
 import com.tnt.hire_vn.admin.service.AdminUserService;
+import com.tnt.hire_vn.common.dto.PageResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -14,7 +15,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
-@RequestMapping("/api/admin/users")
+@RequestMapping("/api/v1/admin/users")
 @RequiredArgsConstructor
 public class AdminUserController {
     private final AdminUserService adminUserService;
@@ -28,9 +29,9 @@ public class AdminUserController {
     }
 
     @GetMapping
-    public ResponseEntity<Page<AdminUserResponse>> getUsers(
+    public ResponseEntity<PageResponse<AdminUserResponse>> getUsers(
             @PageableDefault(size = 10, sort = "createdAt", direction = Sort.Direction.DESC)
                     Pageable pageable) {
-        return ResponseEntity.ok(adminUserService.getUsers(pageable));
+        return ResponseEntity.ok(PageResponse.from(adminUserService.getUsers(pageable)));
     }
 }

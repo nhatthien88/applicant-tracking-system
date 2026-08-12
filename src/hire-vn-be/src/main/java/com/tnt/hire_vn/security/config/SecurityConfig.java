@@ -48,13 +48,13 @@ public class SecurityConfig {
                         session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(
                         authrize ->
-                                authrize.requestMatchers("/api/auth/**")
+                                authrize.requestMatchers("/api/v1/auth/**")
                                         .permitAll()
-                                        .requestMatchers("/api/admin/**")
+                                        .requestMatchers("/api/v1/admin/**")
                                         .hasRole("ADMIN")
-                                        .requestMatchers("/api/hr/**")
+                                        .requestMatchers("/api/v1/hr/**")
                                         .hasRole("HR")
-                                        .requestMatchers("/api/candidate/**")
+                                        .requestMatchers("/api/v1/candidate/**")
                                         .hasRole("CANDIDATE")
                                         .anyRequest()
                                         .authenticated())
