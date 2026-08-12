@@ -6,7 +6,6 @@ import com.tnt.hire_vn.admin.service.AdminUserService;
 import com.tnt.hire_vn.common.dto.PageResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;

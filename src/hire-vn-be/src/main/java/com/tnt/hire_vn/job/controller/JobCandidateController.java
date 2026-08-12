@@ -4,7 +4,6 @@ import com.tnt.hire_vn.common.dto.PageResponse;
 import com.tnt.hire_vn.job.dto.JobResponse;
 import com.tnt.hire_vn.job.service.JobService;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;

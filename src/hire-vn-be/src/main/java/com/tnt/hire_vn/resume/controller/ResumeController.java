@@ -4,7 +4,6 @@ import com.tnt.hire_vn.common.dto.PageResponse;
 import com.tnt.hire_vn.resume.dto.ResumeResponse;
 import com.tnt.hire_vn.resume.service.ResumeService;
 import com.tnt.hire_vn.security.userdetails.CustomUserDetails;
-import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -29,7 +28,8 @@ public class ResumeController {
     @GetMapping
     public ResponseEntity<PageResponse<ResumeResponse>> getResumes(
             @AuthenticationPrincipal CustomUserDetails currentUser) {
-        return ResponseEntity.ok(PageResponse.fromList(resumeService.getResumes(currentUser.getUserId())));
+        return ResponseEntity.ok(
+                PageResponse.fromList(resumeService.getResumes(currentUser.getUserId())));
     }
 
     @DeleteMapping("{resumeId}")

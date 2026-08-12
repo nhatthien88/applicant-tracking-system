@@ -7,7 +7,6 @@ import com.tnt.hire_vn.job.service.JobService;
 import com.tnt.hire_vn.security.userdetails.CustomUserDetails;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
@@ -36,7 +35,8 @@ public class JobHrController {
             @AuthenticationPrincipal CustomUserDetails currentUser,
             @PageableDefault(size = 10, sort = "createdAt", direction = Sort.Direction.DESC)
                     Pageable pageable) {
-        return ResponseEntity.ok(PageResponse.from(jobService.getMyJobs(currentUser.getUserId(), pageable)));
+        return ResponseEntity.ok(
+                PageResponse.from(jobService.getMyJobs(currentUser.getUserId(), pageable)));
     }
 
     @GetMapping("{jobId}")
