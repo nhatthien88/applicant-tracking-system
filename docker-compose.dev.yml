@@ -18,5 +18,23 @@ services:
       timeout: 5s
       retries: 5
 
+  backend:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.backend.dev
+    container_name: hire_vn_backend_dev
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./src/hire-vn-be/src:/app/src
+    environment:
+      TZ: Asia/Ho_Chi_Minh
+      DB_URL: ${DB_URL}
+      DB_USERNAME: ${DB_USERNAME}
+      DB_PASSWORD: ${DB_PASSWORD}
+    ports:
+      - "8080:8080"
+
 volumes:
   hire_vn_postgres_dev_data:
