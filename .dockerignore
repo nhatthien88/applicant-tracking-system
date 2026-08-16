@@ -2,7 +2,7 @@
 .github
 
 .env
-.env.\*
+.env.*
 !.env.example
 
 AGENTS.md
@@ -13,21 +13,21 @@ docs/
 **/.next
 **/out
 **/dist
-\*\*/coverage
+**/coverage
 
 **/target
-**/_.class
-\*\*/_.jar
-**/\*.war
-**/\*.ear
+**/*.class
+**/*.jar
+**/*.war
+**/*.ear
 
 **/.idea
-**/.vscode \*_/_.iml
+**/.vscode
+**/*.iml
 
 uploads/
 tmp/
 logs/
-\*.log
+*.log
 
-Dockerfile
 docker-compose.override.yml

@@ -41,13 +41,14 @@ Create the root environment file from the example:
 cp .env.example .env
 ```
 
-Open the root .env file and update these PostgreSQL values if needed:
+Open the root .env file and update these values if needed:
 
 ```bash
 POSTGRES_PORT=5433
 POSTGRES_DB=hire_vn
 POSTGRES_USER=hire_vn
 POSTGRES_PASSWORD=change_me
+,...
 ```
 
 **Note**: Start Docker Desktop before running Docker Compose.
@@ -62,10 +63,4 @@ Check the container status:
 
 ```bash
 docker compose -f docker-compose.dev.yml ps
-```
-
-## Backend setup and run instructions are available at:
-
-```text
-src/hire-vn-be/README.md
 ```
