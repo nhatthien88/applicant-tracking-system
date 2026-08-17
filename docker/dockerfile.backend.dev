@@ -1,0 +1,14 @@
+FROM eclipse-temurin:21-jdk-alpine
+
+WORKDIR /app
+
+COPY src/hire-vn-be/mvnw     ./mvnw
+COPY src/hire-vn-be/.mvn     ./.mvn
+COPY src/hire-vn-be/pom.xml  ./pom.xml
+
+RUN chmod +x mvnw \
+    && ./mvnw dependency:go-offline -q
+
+EXPOSE 8080
+
+CMD ["./mvnw", "spring-boot:run"]

@@ -6,22 +6,20 @@ import com.tnt.hire_vn.job.entity.Job;
 import com.tnt.hire_vn.resume.entity.Resume;
 import com.tnt.hire_vn.user.entity.User;
 import jakarta.persistence.*;
-import lombok.*;
-
 import java.time.Instant;
+import lombok.*;
 
 @Entity
 @Table(
         name = "applications",
-        uniqueConstraints = @UniqueConstraint(columnNames = {"job_id", "candidate_id"})
-)
+        uniqueConstraints = @UniqueConstraint(columnNames = {"job_id", "candidate_id"}))
 @Getter
 @Setter
 @Builder
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @AllArgsConstructor(access = AccessLevel.PRIVATE)
 public class Application extends BaseEntity {
-    //Many application for one candidate
+    // BR-01: An application ties the candidate to a job so matching uses the correct JD.
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "candidate_id", nullable = false)
     private User candidate;

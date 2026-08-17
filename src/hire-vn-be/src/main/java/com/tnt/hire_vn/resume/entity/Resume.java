@@ -27,10 +27,10 @@ public class Resume extends BaseEntity {
     @Column(name = "file_type", nullable = false, length = 20)
     private String fileType;
 
-
     @Column(name = "file_size", nullable = false)
     private Long fileSize;
 
+    // BR-02: Uploaded resumes start pending extraction before matching can use structured data.
     @Builder.Default
     @Enumerated(EnumType.STRING)
     @Column(name = "parsing_status", nullable = false, length = 20)
@@ -38,5 +38,4 @@ public class Resume extends BaseEntity {
 
     @Column(name = "parsing_error", columnDefinition = "TEXT")
     private String parsingError;
-
 }

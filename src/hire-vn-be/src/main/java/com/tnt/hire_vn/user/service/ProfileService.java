@@ -15,17 +15,33 @@ import org.springframework.transaction.annotation.Transactional;
 public class ProfileService {
     private final UserProfileRepository userProfileRepository;
 
+    /**
+     * Returns the profile of the current user.
+     *
+     * @param userId current user id
+     * @return profile response
+     * @throws ResourceNotFoundException when the profile does not exist
+     */
     @Transactional(readOnly = true)
-    public ProfileResponse getProfile(Long userId){
+    public ProfileResponse getProfile(Long userId) {
         UserProfile profile = getProfileByUserId(userId);
         return toProfileResponse(profile);
     }
 
+    /**
+     * Updates editable profile fields for the current user.
+     *
+     * @param userId current user id
+     * @param request profile update data
+     * @return updated profile response
+     * @throws ResourceNotFoundException when the profile does not exist
+     * @throws BadRequestException when full name is blank
+     */
     @Transactional
-    public ProfileResponse updateProfile(Long userId, UpdateProfileRequest request){
+    public ProfileResponse updateProfile(Long userId, UpdateProfileRequest request) {
         UserProfile profile = getProfileByUserId(userId);
 
-        if(request.fullName() != null){
+        if (request.fullName() != null) {
             if (request.fullName().isBlank()) {
                 throw new BadRequestException("Full name must not be blank");
             }
@@ -37,20 +53,20 @@ public class ProfileService {
         return toProfileResponse(profile);
     }
 
-    private UserProfile getProfileByUserId(Long userId){
-        return userProfileRepository.findByUser_Id(userId)
+    private UserProfile getProfileByUserId(Long userId) {
+        return userProfileRepository
+                .findByUser_Id(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("profile", userId));
     }
 
-    private ProfileResponse toProfileResponse(UserProfile profile){
+    private ProfileResponse toProfileResponse(UserProfile profile) {
         return new ProfileResponse(
                 profile.getUser().getId(),
                 profile.getUser().getEmail(),
                 profile.getFullName(),
                 profile.getPhoneNumber(),
                 profile.getLocation(),
-                profile.getPersonalLink()
-        );
+                profile.getPersonalLink());
     }
 
     private String normalizeNullableText(String value) {

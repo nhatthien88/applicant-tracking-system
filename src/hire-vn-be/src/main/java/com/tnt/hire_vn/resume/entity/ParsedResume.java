@@ -5,11 +5,10 @@ import com.tnt.hire_vn.common.entity.BaseEntity;
 import com.tnt.hire_vn.resume.enums.ReviewStatus;
 import com.tnt.hire_vn.user.entity.User;
 import jakarta.persistence.*;
+import java.time.Instant;
 import lombok.*;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
-
-import java.time.Instant;
 
 @Entity
 @Table(name = "parsed_resumes")
@@ -50,6 +49,7 @@ public class ParsedResume extends BaseEntity {
     @Column(name = "raw_text", nullable = false, columnDefinition = "TEXT")
     private String rawText;
 
+    // BR-03: Parsed resume data starts pending review before it can be used for decisions.
     @Builder.Default
     @Enumerated(EnumType.STRING)
     @Column(name = "review_status", nullable = false, length = 20)
@@ -61,5 +61,4 @@ public class ParsedResume extends BaseEntity {
 
     @Column(name = "reviewed_at")
     private Instant reviewedAt;
-
 }

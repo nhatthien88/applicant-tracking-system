@@ -24,58 +24,62 @@ import org.springframework.stereotype.Service;
 @Service
 @RequiredArgsConstructor
 public class AuthService {
-        private final AuthenticationManager authenticationManager;
-        private final JwtService jwtService;
-        private final JwtProperties jwtProperties;
-        private final UserRepository userRepository;
-        private final PasswordEncoder passwordEncoder;
-        private final UserProfileRepository userProfileRepository;
+    private final AuthenticationManager authenticationManager;
+    private final JwtService jwtService;
+    private final JwtProperties jwtProperties;
+    private final UserRepository userRepository;
+    private final PasswordEncoder passwordEncoder;
+    private final UserProfileRepository userProfileRepository;
 
+    /**
+     * Authenticates a user by email and password and issues an access token.
+     *
+     * @param request login credentials
+     * @return authentication response with bearer token and expiration
+     */
+    public AuthResponse login(LoginRequest request) {
+        Authentication authentication =
+                authenticationManager.authenticate(
+                        UsernamePasswordAuthenticationToken.unauthenticated(
+                                request.email(), request.password()));
+        UserDetails userDetails = (UserDetails) authentication.getPrincipal();
+        String accessToken = jwtService.generateAccessToken(userDetails);
 
-        public AuthResponse login(LoginRequest request){
-            Authentication authentication =
-                    authenticationManager.authenticate(
-                             UsernamePasswordAuthenticationToken.unauthenticated(
-                                    request.email(),
-                                    request.password()
-                            )
-                    );
-            UserDetails userDetails =
-                    (UserDetails) authentication.getPrincipal();
-            String accessToken = jwtService.generateAccessToken(userDetails);
+        return AuthResponse.of(accessToken, jwtProperties.tokenExpiration());
+    }
 
-            return AuthResponse.of(accessToken, jwtProperties.tokenExpiration());
+    /**
+     * Registers a candidate account and creates its profile.
+     *
+     * @param request candidate registration data
+     * @return authentication response with bearer token and expiration
+     * @throws ConflictException when the email is already used
+     */
+    @Transactional
+    public AuthResponse register(RegisterRequest request) {
+        String normalizedEmail = request.email().trim().toLowerCase();
+
+        if (userRepository.existsByEmail(normalizedEmail)) {
+            throw new ConflictException("Email already exists: " + normalizedEmail);
         }
+        User user =
+                User.builder()
+                        .email(normalizedEmail)
+                        .passwordHash(passwordEncoder.encode(request.password()))
+                        .role(UserRole.CANDIDATE)
+                        .isActive(true)
+                        .build();
 
-        @Transactional
-        public AuthResponse register(RegisterRequest request){
-            String normalizedEmail = request.email().trim().toLowerCase();
+        User savedUser = userRepository.save(user);
+        UserProfile userProfile =
+                UserProfile.builder().user(savedUser).fullName(request.fullName().trim()).build();
 
-            if(userRepository.existsByEmail(normalizedEmail)){
-                throw new ConflictException("Email already exists: " + normalizedEmail);
-            }
-            User user = User.builder()
-                    .email(normalizedEmail)
-                    .passwordHash(passwordEncoder.encode(request.password()))
-                    .role(UserRole.CANDIDATE)
-                    .isActive(true)
-                    .build();
+        userProfileRepository.save(userProfile);
 
-            User savedUser = userRepository.save(user);
-            UserProfile userProfile = UserProfile.builder()
-                                    .user(savedUser)
-                                    .fullName(request.fullName().trim())
-                                    .build();
+        UserDetails userDetails = new CustomUserDetails(savedUser);
 
-            userProfileRepository.save(userProfile);
+        String accessToken = jwtService.generateAccessToken(userDetails);
 
-
-            UserDetails userDetails =
-                    new CustomUserDetails(savedUser);
-
-            String accessToken =
-                    jwtService.generateAccessToken(userDetails);
-
-            return AuthResponse.of(accessToken, jwtProperties.tokenExpiration());
-        }
+        return AuthResponse.of(accessToken, jwtProperties.tokenExpiration());
+    }
 }
