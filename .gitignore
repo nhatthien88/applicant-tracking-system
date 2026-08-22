@@ -5,6 +5,7 @@
 !.env.example
 
 AGENTS.md
+SKILLS.md
 TIEN_DO_DU_AN.md
 QUY_DINH_DU_AN.md
 agent/

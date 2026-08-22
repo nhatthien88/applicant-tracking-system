@@ -53,6 +53,7 @@ services:
       - "8080:8080"
 
   frontend:
+    image: hire-vn-frontend-dev:latest
     build:
       context: .
       dockerfile: docker/Dockerfile.frontend.dev
@@ -67,6 +68,8 @@ services:
     environment:
       TZ: Asia/Ho_Chi_Minh
       NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL}
+      WATCHPACK_POLLING: "true"
+      CHOKIDAR_USEPOLLING: "true"
     ports:
       - 3000:3000
 

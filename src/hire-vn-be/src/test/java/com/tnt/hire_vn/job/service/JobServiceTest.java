@@ -40,31 +40,31 @@ class JobServiceTest {
         Long hrId = 1L;
         LocalDate deadline = LocalDate.of(2026, 9, 30);
         User hr =
-            User.builder()
-                .email("hr@example.com")
-                .passwordHash("hashed-password")
-                .role(UserRole.HR)
-                .isActive(true)
-                .build();
+                User.builder()
+                        .email("hr@example.com")
+                        .passwordHash("hashed-password")
+                        .role(UserRole.HR)
+                        .isActive(true)
+                        .build();
         hr.setId(hrId);
 
         CreateJobRequest request =
-            new CreateJobRequest(
-                " Backend Developer ",
-                " Build ATS backend ",
-                " Java and Spring Boot ",
-                " ",
-                " Ho Chi Minh City ",
-                deadline);
+                new CreateJobRequest(
+                        " Backend Developer ",
+                        " Build ATS backend ",
+                        " Java and Spring Boot ",
+                        " ",
+                        " Ho Chi Minh City ",
+                        deadline);
 
         when(userRepository.findById(hrId)).thenReturn(Optional.of(hr));
         when(jobRepository.save(any(Job.class)))
-            .thenAnswer(
-                invocation -> {
-                    Job job = invocation.getArgument(0);
-                    job.setId(10L);
-                    return job;
-                });
+                .thenAnswer(
+                        invocation -> {
+                            Job job = invocation.getArgument(0);
+                            job.setId(10L);
+                            return job;
+                        });
 
         JobResponse response = jobService.createJob(hrId, request);
 
@@ -91,28 +91,27 @@ class JobServiceTest {
     void createJob_withInactiveHr_shouldThrowForbiddenActionException() {
         Long hrId = 2L;
         User inactiveHr =
-            User.builder()
-                .email("inactive-hr@example.com")
-                .passwordHash("hashed-password")
-                .role(UserRole.HR)
-                .isActive(false)
-                .build();
+                User.builder()
+                        .email("inactive-hr@example.com")
+                        .passwordHash("hashed-password")
+                        .role(UserRole.HR)
+                        .isActive(false)
+                        .build();
 
         CreateJobRequest request =
-            new CreateJobRequest(
-                "Backend Developer",
-                "Build ATS backend",
-                "Java and Spring Boot",
-                null,
-                "Ho Chi Minh City",
-                LocalDate.of(2026, 9, 30));
+                new CreateJobRequest(
+                        "Backend Developer",
+                        "Build ATS backend",
+                        "Java and Spring Boot",
+                        null,
+                        "Ho Chi Minh City",
+                        LocalDate.of(2026, 9, 30));
 
         when(userRepository.findById(hrId)).thenReturn(Optional.of(inactiveHr));
 
         ForbiddenActionException exception =
-            assertThrows(
-                ForbiddenActionException.class,
-                () -> jobService.createJob(hrId, request));
+                assertThrows(
+                        ForbiddenActionException.class, () -> jobService.createJob(hrId, request));
 
         assertEquals("Inactive HR account cannot create jobs", exception.getMessage());
         verify(jobRepository, never()).save(any(Job.class));
@@ -122,28 +121,28 @@ class JobServiceTest {
     void createJob_withCandidateUser_shouldThrowForbiddenActionException() {
         Long candidateId = 3L;
         User candidate =
-            User.builder()
-                .email("candidate@example.com")
-                .passwordHash("hashed-password")
-                .role(UserRole.CANDIDATE)
-                .isActive(true)
-                .build();
+                User.builder()
+                        .email("candidate@example.com")
+                        .passwordHash("hashed-password")
+                        .role(UserRole.CANDIDATE)
+                        .isActive(true)
+                        .build();
 
         CreateJobRequest request =
-            new CreateJobRequest(
-                "Backend Developer",
-                "Build ATS backend",
-                "Java and Spring Boot",
-                null,
-                "Ho Chi Minh City",
-                LocalDate.of(2026, 9, 30));
+                new CreateJobRequest(
+                        "Backend Developer",
+                        "Build ATS backend",
+                        "Java and Spring Boot",
+                        null,
+                        "Ho Chi Minh City",
+                        LocalDate.of(2026, 9, 30));
 
         when(userRepository.findById(candidateId)).thenReturn(Optional.of(candidate));
 
         ForbiddenActionException exception =
-            assertThrows(
-                ForbiddenActionException.class,
-                () -> jobService.createJob(candidateId, request));
+                assertThrows(
+                        ForbiddenActionException.class,
+                        () -> jobService.createJob(candidateId, request));
 
         assertEquals("Only Hr user can create jobs", exception.getMessage());
         verify(jobRepository, never()).save(any(Job.class));

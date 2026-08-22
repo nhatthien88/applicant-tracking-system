@@ -1,8 +1,8 @@
-//package com.tnt.hire_vn.resume.dto;
+// package com.tnt.hire_vn.resume.dto;
 //
-//import java.util.List;
+// import java.util.List;
 //
-//public record ResumeExtractionResult(
+// public record ResumeExtractionResult(
 //    ExtractedField fullName,
 //    ExtractedField email,
 //    ExtractedField phoneNumber,
@@ -10,7 +10,7 @@
 //    List<ExtractedField> skills,
 //    List<Experience> experiences,
 //    List<Education> educations
-//) {
+// ) {
 //    public record ExtractedField(String value, Double confidence, String sourceText) {}
 //
 //    public record Experience(
@@ -26,5 +26,5 @@
 //        ExtractedField major,
 //        ExtractedField startDate,
 //        ExtractedField endDate) {}
-//}
+// }
 //
