@@ -53,7 +53,9 @@ POSTGRES_PASSWORD=change_me
 
 **Note**: Start Docker Desktop before running Docker Compose.
 
-Start PostgreSQL with Docker Compose:
+## Run The Project With Docker
+
+Start all development services:
 
 ```bash
 docker compose -f docker-compose.dev.yml up -d
@@ -63,4 +65,128 @@ Check the container status:
 
 ```bash
 docker compose -f docker-compose.dev.yml ps
+```
+
+The services are available at:
+
+```bash
+Frontend: http://localhost:3000
+Backend API: http://localhost:8080
+Swagger UI: http://localhost:8080/swagger
+OpenAPI JSON: http://localhost:8080/v3/api-docs
+Backend health check: http://localhost:8080/actuator/health
+PostgreSQL host port: 5433
+```
+
+To stop the development environment:
+
+```bash
+docker compose -f docker-compose.dev.yml down
+```
+
+To rebuild the containers after changing dependencies or Docker configuration:
+
+```bash
+docker compose -f docker-compose.dev.yml up -d --build
+```
+
+## Default Admin Account
+
+The application can automatically create an administrator account during startup.
+
+Configure the account in the root `.env` file:
+
+```env
+ADMIN_BOOTSTRAP_ENABLED=true
+ADMIN_EMAIL=admin@example.com
+ADMIN_PASSWORD=change_me
+```
+
+## Run Locally (Without Docker)
+
+Use this option when actively developing the backend or frontend and you need
+faster hot-reload than rebuilding Docker containers.
+
+**Note**: Only run PostgreSQL through Docker in this mode. Do not start the
+backend/frontend containers at the same time, or you will get port conflicts
+on `8080` and `3000`.
+
+```bash
+docker compose -f docker-compose.dev.yml up -d postgres
+```
+
+### Backend
+
+Go to the backend directory:
+
+```bash
+cd src/hire-vn-be
+```
+
+Run the backend:
+
+```bash
+./mvnw spring-boot:run
+```
+
+On Windows:
+
+```bash
+mvnw.cmd spring-boot:run
+```
+
+The backend runs at:
+
+```text
+http://localhost:8080
+```
+
+Run backend tests:
+
+```bash
+./mvnw test
+```
+
+Check code formatting:
+
+```bash
+./mvnw spotless:check
+```
+
+Apply code formatting:
+
+```bash
+./mvnw spotless:apply
+```
+
+### Frontend
+
+Go to the frontend directory:
+
+```bash
+cd src/hire-vn-fe
+```
+
+Install dependencies:
+
+```bash
+pnpm install
+```
+
+Start the development server:
+
+```bash
+pnpm dev
+```
+
+The frontend runs at:
+
+```text
+http://localhost:3000
+```
+
+The frontend uses the backend URL configured by:
+
+```env
+NEXT_PUBLIC_API_URL=http://localhost:8080
 ```
