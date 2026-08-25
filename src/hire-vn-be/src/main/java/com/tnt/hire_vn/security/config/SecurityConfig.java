@@ -50,6 +50,7 @@ public class SecurityConfig {
                         authrize ->
                                 authrize.requestMatchers(
                                                 "/api/v1/auth/**",
+                                                "/actuator/health",
                                                 "/swagger",
                                                 "/swagger-ui/**",
                                                 "/v3/api-docs/**")
