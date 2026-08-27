@@ -1,0 +1,168 @@
+package com.tnt.hire_vn.application.service;
+
+import com.tnt.hire_vn.application.dto.request.ApplyJobRequest;
+import com.tnt.hire_vn.application.dto.response.*;
+import com.tnt.hire_vn.application.entity.Application;
+import com.tnt.hire_vn.application.repository.ApplicationRepository;
+import com.tnt.hire_vn.common.exception.BadRequestException;
+import com.tnt.hire_vn.common.exception.ConflictException;
+import com.tnt.hire_vn.common.exception.ForbiddenActionException;
+import com.tnt.hire_vn.common.exception.ResourceNotFoundException;
+import com.tnt.hire_vn.job.entity.Job;
+import com.tnt.hire_vn.job.enums.JobStatus;
+import com.tnt.hire_vn.job.repository.JobRepository;
+import com.tnt.hire_vn.resume.entity.Resume;
+import com.tnt.hire_vn.resume.repository.ParsedResumeRepository;
+import com.tnt.hire_vn.resume.repository.ResumeRepository;
+import com.tnt.hire_vn.user.entity.User;
+import com.tnt.hire_vn.user.entity.UserProfile;
+import com.tnt.hire_vn.user.enums.UserRole;
+import com.tnt.hire_vn.user.repository.UserProfileRepository;
+import com.tnt.hire_vn.user.repository.UserRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+@RequiredArgsConstructor
+public class ApplicationService {
+    private final ApplicationRepository applicationRepository;
+    private final UserRepository userRepository;
+    private final UserProfileRepository userProfileRepository;
+    private final JobRepository jobRepository;
+    private final ResumeRepository resumeRepository;
+    private final ParsedResumeRepository parsedResumeRepository;
+
+    /**
+     * Creates a pending application for a candidate and an open job.
+     *
+     * @param candidateId authenticated candidate id
+     * @param jobId open job id
+     * @param request selected resume id
+     * @return created application detail
+     * @throws ResourceNotFoundException when the candidate, open job, or owned resume is not found
+     * @throws ForbiddenActionException when the candidate account is inactive
+     * @throws ConflictException when the candidate already applied to the job
+     */
+    @Transactional
+    public ApplicationDetailResponse applyJob(
+            Long candidateId, Long jobId, ApplyJobRequest request) {
+        Job job =
+                jobRepository
+                        .findById(jobId)
+                        .orElseThrow(() -> new ResourceNotFoundException("Job", jobId));
+
+        if (job.getJobStatus() != JobStatus.OPEN) {
+            throw new BadRequestException("Job is not open for applications");
+        }
+
+        Resume resume =
+                resumeRepository
+                        .findByIdAndCandidate_Id(request.resumeId(), candidateId)
+                        .orElseThrow(
+                                () -> new ResourceNotFoundException("Resume", request.resumeId()));
+
+        if (applicationRepository.existsByJob_IdAndCandidate_Id(jobId, candidateId)) {
+            throw new ConflictException("Candidate has already applied to this job");
+        }
+
+        User candidate =
+                userRepository
+                        .findById(candidateId)
+                        .orElseThrow(() -> new ResourceNotFoundException("Candidate", candidateId));
+
+        if (candidate.getRole() != UserRole.CANDIDATE || !candidate.isActive()) {
+            throw new ForbiddenActionException("Inactive candidate cannot apply to jobs");
+        }
+
+        // BR-01: An application associates the candidate with the selected job and resume.
+        Application application =
+                Application.builder().candidate(candidate).job(job).resume(resume).build();
+
+        Application saveApplication = applicationRepository.save(application);
+
+        return toApplicationDetailResponse(saveApplication);
+    }
+
+    private ApplicationDetailResponse toApplicationDetailResponse(Application application) {
+        User candidate = application.getCandidate();
+        UserProfile profile =
+                userProfileRepository
+                        .findByUser_Id(candidate.getId())
+                        .orElseThrow(
+                                () -> new ResourceNotFoundException("Profile", candidate.getId()));
+        Resume resume = application.getResume();
+
+        return new ApplicationDetailResponse(
+                application.getId(),
+                new JobInfoResponse(application.getJob().getId(), application.getJob().getTitle()),
+                new CandidateInfoResponse(
+                        candidate.getId(),
+                        profile.getFullName(),
+                        candidate.getEmail(),
+                        profile.getPhoneNumber(),
+                        profile.getLocation()),
+                new ResumeInfoResponse(
+                        resume.getId(),
+                        resume.getFileName(),
+                        resume.getParsingStatus(),
+                        parsedResumeRepository
+                                .findByResume_Id(resume.getId())
+                                .map(
+                                        parsedResume ->
+                                                new ParsedResumeInfoResponse(
+                                                        parsedResume.getFullName(),
+                                                        parsedResume.getEmail(),
+                                                        parsedResume.getPhoneNumber(),
+                                                        parsedResume.getSummary(),
+                                                        parsedResume.getSkills(),
+                                                        parsedResume.getExperiences(),
+                                                        parsedResume.getEducations(),
+                                                        parsedResume.getReviewStatus()))
+                                .orElse(null)),
+                application.getStatus(),
+                application.getReviewedAt(),
+                application.getCreatedAt(),
+                application.getUpdatedAt());
+    }
+
+    /**
+     * Returns applications for a job owned by the authenticated HR user.
+     *
+     * @param hrId authenticated HR user id
+     * @param jobId job id
+     * @param pageable pagination and sorting options
+     * @return paged application summaries
+     * @throws ResourceNotFoundException when the job does not exist or is not owned by the HR user
+     */
+    @Transactional(readOnly = true)
+    public Page<ApplicationSummaryResponse> getApplicationsByJob(
+            Long hrId, Long jobId, Pageable pageable) {
+        jobRepository
+                .findByIdAndHr_Id(jobId, hrId)
+                .orElseThrow(() -> new ResourceNotFoundException("Job", jobId));
+        return applicationRepository.findSummariesByJobId(jobId, pageable);
+    }
+
+    /**
+     * Returns an application detail for a job owned by the authenticated HR user.
+     *
+     * @param hrId authenticated HR user id
+     * @param jobId job id
+     * @param applicationId application id
+     * @return application detail
+     * @throws ResourceNotFoundException when the application does not belong to the HR user's job
+     */
+    @Transactional(readOnly = true)
+    public ApplicationDetailResponse getApplicationDetail(
+            Long hrId, Long jobId, Long applicationId) {
+        Application application =
+                applicationRepository
+                        .findByIdAndJob_IdAndJob_Hr_Id(applicationId, jobId, hrId)
+                        .orElseThrow(
+                                () -> new ResourceNotFoundException("Application", applicationId));
+        return toApplicationDetailResponse(application);
+    }
+}
