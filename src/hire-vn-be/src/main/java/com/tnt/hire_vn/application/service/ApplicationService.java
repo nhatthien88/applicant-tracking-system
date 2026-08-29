@@ -60,7 +60,7 @@ public class ApplicationService {
 
         Resume resume =
                 resumeRepository
-                        .findByIdAndCandidate_Id(request.resumeId(), candidateId)
+                        .findByIdAndCandidate_IdAndDeletedAtIsNull(request.resumeId(), candidateId)
                         .orElseThrow(
                                 () -> new ResourceNotFoundException("Resume", request.resumeId()));
 

@@ -4,6 +4,7 @@ import com.tnt.hire_vn.common.entity.BaseEntity;
 import com.tnt.hire_vn.resume.enums.ParsingStatus;
 import com.tnt.hire_vn.user.entity.User;
 import jakarta.persistence.*;
+import java.time.Instant;
 import lombok.*;
 
 @Entity
@@ -38,4 +39,7 @@ public class Resume extends BaseEntity {
 
     @Column(name = "parsing_error", columnDefinition = "TEXT")
     private String parsingError;
+
+    @Column(name = "deleted_at")
+    private Instant deletedAt;
 }

@@ -1,0 +1,10 @@
+package com.tnt.hire_vn.resume.enums;
+
+public enum ResumeParseJobErrorCode {
+    RESUME_DELETED,
+    PARSED_RESUME_ALREADY_EXISTS,
+    STORAGE_DOWNLOAD_FAILED,
+    PDF_TEXT_EXTRACTION_FAILED,
+    AI_EXTRACTION_FAILED,
+    UNEXPECTED_PROCESSING_ERROR
+}
