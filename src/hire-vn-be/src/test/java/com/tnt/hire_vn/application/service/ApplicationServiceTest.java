@@ -90,6 +90,104 @@ public class ApplicationServiceTest {
     }
 
     @Test
+    void applyJob_withMissingJob_shouldThrowResourceNotFoundException() {
+        // Arrange
+        Long candidateId = 1L;
+        Long jobId = 10L;
+        ApplyJobRequest request = new ApplyJobRequest(100L);
+
+        when(jobRepository.findById(jobId)).thenReturn(Optional.empty());
+
+        // Act
+        ResourceNotFoundException exception =
+                assertThrows(
+                        ResourceNotFoundException.class,
+                        () -> applicationService.applyJob(candidateId, jobId, request));
+
+        // Assert
+        assertEquals("Job not found with id: 10", exception.getMessage());
+        verify(jobRepository).findById(jobId);
+        verifyNoInteractions(
+                resumeRepository,
+                applicationRepository,
+                userRepository,
+                userProfileRepository,
+                parsedResumeRepository);
+    }
+
+    @Test
+    void applyJob_withMissingCandidate_shouldThrowResourceNotFoundException() {
+        // Arrange
+        Long candidateId = 1L;
+        Long jobId = 10L;
+        Long resumeId = 100L;
+
+        User candidate = createCandidate(candidateId, true);
+        Job openJob = createJob(jobId, JobStatus.OPEN);
+        Resume resume = createResume(resumeId, candidate);
+
+        when(jobRepository.findById(jobId)).thenReturn(Optional.of(openJob));
+        when(resumeRepository.findByIdAndCandidate_IdAndDeletedAtIsNull(resumeId, candidateId))
+                .thenReturn(Optional.of(resume));
+        when(applicationRepository.existsByJob_IdAndCandidate_Id(jobId, candidateId))
+                .thenReturn(false);
+        when(userRepository.findById(candidateId)).thenReturn(Optional.empty());
+
+        // Act
+        ResourceNotFoundException exception =
+                assertThrows(
+                        ResourceNotFoundException.class,
+                        () ->
+                                applicationService.applyJob(
+                                        candidateId, jobId, new ApplyJobRequest(resumeId)));
+
+        // Assert
+        assertEquals("Candidate not found with id: 1", exception.getMessage());
+        verify(applicationRepository, never()).save(any(Application.class));
+        verifyNoInteractions(userProfileRepository, parsedResumeRepository);
+    }
+
+    @Test
+    void applyJob_withNonCandidateUser_shouldThrowForbiddenActionException() {
+        // Arrange
+        Long candidateId = 1L;
+        Long jobId = 10L;
+        Long resumeId = 100L;
+
+        User hrUser =
+                User.builder()
+                        .email("hr@example.com")
+                        .passwordHash("hashed-password")
+                        .role(UserRole.HR)
+                        .isActive(true)
+                        .build();
+        hrUser.setId(candidateId);
+
+        Job openJob = createJob(jobId, JobStatus.OPEN);
+        Resume resume = createResume(resumeId, hrUser);
+
+        when(jobRepository.findById(jobId)).thenReturn(Optional.of(openJob));
+        when(resumeRepository.findByIdAndCandidate_IdAndDeletedAtIsNull(resumeId, candidateId))
+                .thenReturn(Optional.of(resume));
+        when(applicationRepository.existsByJob_IdAndCandidate_Id(jobId, candidateId))
+                .thenReturn(false);
+        when(userRepository.findById(candidateId)).thenReturn(Optional.of(hrUser));
+
+        // Act
+        ForbiddenActionException exception =
+                assertThrows(
+                        ForbiddenActionException.class,
+                        () ->
+                                applicationService.applyJob(
+                                        candidateId, jobId, new ApplyJobRequest(resumeId)));
+
+        // Assert
+        assertEquals("Inactive candidate cannot apply to jobs", exception.getMessage());
+        verify(applicationRepository, never()).save(any(Application.class));
+        verifyNoInteractions(userProfileRepository, parsedResumeRepository);
+    }
+
+    @Test
     void applyJob_withClosedJob_shouldThrowBadRequestException() {
         // Arrange
         Long candidateId = 1L;
