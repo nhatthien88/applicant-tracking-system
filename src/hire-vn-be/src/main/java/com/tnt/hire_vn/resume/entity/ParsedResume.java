@@ -49,6 +49,30 @@ public class ParsedResume extends BaseEntity {
     @Column(name = "raw_text", nullable = false, columnDefinition = "TEXT")
     private String rawText;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "source_parse_job_id")
+    private ResumeParseJob sourceParseJob;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "extraction_result", columnDefinition = "jsonb")
+    private JsonNode extractionResult;
+
+    @Column(name = "extraction_provider", length = 50)
+    private String extractionProvider;
+
+    @Column(name = "extraction_model", length = 100)
+    private String extractionModel;
+
+    @Column(name = "prompt_version", length = 64)
+    private String promptVersion;
+
+    @Column(name = "extracted_at")
+    private Instant extractedAt;
+
+    @Version
+    @Column(name = "version", nullable = false)
+    private Long version;
+
     // BR-03: Parsed resume data starts pending review before it can be used for decisions.
     @Builder.Default
     @Enumerated(EnumType.STRING)

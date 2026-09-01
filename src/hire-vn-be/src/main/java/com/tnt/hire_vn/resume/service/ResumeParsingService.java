@@ -1,58 +1,77 @@
 package com.tnt.hire_vn.resume.service;
 
-import com.tnt.hire_vn.common.exception.BadRequestException;
-import com.tnt.hire_vn.common.exception.ConflictException;
-import com.tnt.hire_vn.resume.entity.ParsedResume;
+import com.tnt.hire_vn.common.ai.resume.ResumeExtractionClient;
+import com.tnt.hire_vn.common.ai.resume.ResumeExtractionResult;
+import com.tnt.hire_vn.common.exception.ResourceNotFoundException;
 import com.tnt.hire_vn.resume.entity.Resume;
-import com.tnt.hire_vn.resume.enums.ParsingStatus;
-import com.tnt.hire_vn.resume.repository.ParsedResumeRepository;
-import com.tnt.hire_vn.resume.repository.ResumeRepository;
+import com.tnt.hire_vn.resume.entity.ResumeParseJob;
+import com.tnt.hire_vn.resume.enums.ResumeParseJobStatus;
+import com.tnt.hire_vn.resume.repository.ResumeParseJobRepository;
+import com.tnt.hire_vn.storage.StorageService;
+import java.io.IOException;
+import java.io.InputStream;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.multipart.MultipartFile;
 
 @Service
 @RequiredArgsConstructor
-@Slf4j
 public class ResumeParsingService {
-    private final ResumeRepository resumeRepository;
-    private final ParsedResumeRepository parsedResumeRepository;
+    private final StorageService storageService;
     private final ResumeTextExtractionService resumeTextExtractionService;
+    private final ResumeParseJobRepository resumeParseJobRepository;
+    private final ResumeExtractionClient resumeExtractionClient;
 
     /**
-     * Parses an uploaded resume and stores raw extracted text for HR review.
+     * Downloads a stored resume and extracts its raw PDF text.
      *
-     * @param resume uploaded resume metadata
-     * @param file uploaded PDF resume file
-     * @throws ConflictException when the resume already has parsed data
+     * @param resume persisted resume whose PDF is stored in object storage
+     * @return non-blank raw text extracted from the PDF
+     * @throws IllegalStateException when the storage stream cannot be closed
      */
-    @Transactional
-    public void parseUploadedResume(Resume resume, MultipartFile file) {
-        // BR-02: A resume must be extracted into structured data before matching and ranking.
-        if (parsedResumeRepository.existsByResume_Id(resume.getId())) {
-            throw new ConflictException("Resume has already been parsed");
+    public String extractRawText(Resume resume) {
+        // BR-02: Resume content is extracted before AI creates structured data.
+        try (InputStream resumeContent = storageService.download(resume.getFilePath())) {
+            return resumeTextExtractionService.extractText(resumeContent);
+        } catch (IOException exception) {
+            throw new IllegalStateException("Cannot close resume content stream", exception);
+        }
+    }
+
+    /**
+     * Extracts raw text only for a resume parsing job claimed by a worker.
+     *
+     * @param parseJobId ID of the claimed parsing job
+     * @return raw text extracted from the stored resume PDF
+     * @throws ResourceNotFoundException when the parsing job does not exist
+     * @throws IllegalStateException when the job is no longer processing or its resume was deleted
+     */
+    public String extractRawTextForProcessingJob(Long parseJobId) {
+        ResumeParseJob parseJob =
+                resumeParseJobRepository
+                        .findByIdWithResume(parseJobId)
+                        .orElseThrow(
+                                () -> new ResourceNotFoundException("Resume parsing", parseJobId));
+
+        if (parseJob.getStatus() != ResumeParseJobStatus.PROCESSING) {
+            throw new IllegalStateException("Resume parsing job is not processing");
         }
 
-        resume.setParsingStatus(ParsingStatus.PROCESSING);
-        resume.setParsingError(null);
-
-        try {
-            String rawText = resumeTextExtractionService.extractText(file);
-            ParsedResume parsedResume =
-                    ParsedResume.builder().resume(resume).rawText(rawText).build();
-
-            parsedResumeRepository.save(parsedResume);
-            resume.setParsingStatus(ParsingStatus.SUCCESS);
-        } catch (BadRequestException exception) {
-            resume.setParsingStatus(ParsingStatus.FAILED);
-            resume.setParsingError(exception.getMessage());
-            log.warn(
-                    "Resume parsing failed: resumeId={}, reason={}",
-                    resume.getId(),
-                    exception.getMessage());
+        Resume resume = parseJob.getResume();
+        if (resume.getDeletedAt() != null) {
+            throw new IllegalStateException("Resume was deleted before parsing");
         }
-        resumeRepository.save(resume);
+
+        return extractRawText(resume);
+    }
+
+    /**
+     * Extracts structured candidate data from already extracted resume text.
+     *
+     * @param rawText non-blank text extracted from a stored resume PDF
+     * @return structured data extracted by the configured AI provider
+     */
+    public ResumeExtractionResult extractStructuredData(String rawText) {
+        // BR-02: AI receives only text extracted from the stored resume.
+        return resumeExtractionClient.extract(rawText);
     }
 }

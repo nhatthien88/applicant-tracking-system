@@ -47,3 +47,15 @@ springdoc:
     path: /swagger
   api-docs:
     path: /v3/api-docs
+
+resume-parsing:
+  worker:
+    fixed-delay-ms: ${RESUME_PARSE_WORKER_FIXED_DELAY_MS:5000}
+
+ai:
+  gemini:
+    api-key: ${GEMINI_API_KEY}
+    model: ${GEMINI_MODEL}
+    base-url: ${GEMINI_BASE_URL}
+    max-input-chars: ${GEMINI_MAX_INPUT_CHARS:50000}
+    max-output-tokens: ${GEMINI_MAX_OUTPUT_TOKENS:8192}

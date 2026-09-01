@@ -21,4 +21,12 @@ public interface StorageService {
      * @param objectKey storage object key to delete
      */
     void delete(String objectKey);
+
+    /**
+     * Opens an object stream from storage.
+     *
+     * @param objectKey storage object key
+     * @return open object content stream; caller must close it
+     */
+    InputStream download(String objectKey);
 }

@@ -21,7 +21,7 @@ public class JobCandidateController {
 
     @GetMapping
     public ResponseEntity<PageResponse<JobResponse>> getAllOpenJobs(
-            @PageableDefault(size = 10, sort = "createdAt", direction = Sort.Direction.DESC)
+            @PageableDefault(size = 10, sort = "deadline", direction = Sort.Direction.ASC)
                     Pageable pageable) {
         return ResponseEntity.ok(PageResponse.from(jobService.getAllOpenJobs(pageable)));
     }
