@@ -25,6 +25,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -39,6 +40,7 @@ class AuthServiceTest {
     @Mock private UserRepository userRepository;
     @Mock private PasswordEncoder passwordEncoder;
     @Mock private UserProfileRepository userProfileRepository;
+    @Mock private LoginRateLimitService loginRateLimitService;
 
     @InjectMocks private AuthService authService;
 
@@ -95,6 +97,8 @@ class AuthServiceTest {
         assertEquals(ACCESS_TOKEN, response.accessToken());
         assertEquals("Bearer", response.tokenType());
         assertEquals(TOKEN_EXPIRATION_MILLIS / 1_000, response.expiresIn());
+
+        verifyNoInteractions(loginRateLimitService);
     }
 
     @Test
@@ -119,7 +123,8 @@ class AuthServiceTest {
                 userProfileRepository,
                 jwtService,
                 jwtProperties,
-                authenticationManager);
+                authenticationManager,
+                loginRateLimitService);
     }
 
     @Test
@@ -149,8 +154,32 @@ class AuthServiceTest {
         assertFalse(authenticationRequest.isAuthenticated());
 
         verify(jwtService).generateAccessToken(userDetails);
+        verify(loginRateLimitService).checkAllowed(CANDIDATE_EMAIL);
+        verify(loginRateLimitService).reset(CANDIDATE_EMAIL);
         assertEquals(ACCESS_TOKEN, response.accessToken());
         assertEquals("Bearer", response.tokenType());
         assertEquals(TOKEN_EXPIRATION_MILLIS / 1_000, response.expiresIn());
+    }
+
+    @Test
+    void login_withInvalidCredentials_shouldRecordFailureAndRethrowException() {
+        // Arrange
+        LoginRequest request = new LoginRequest(CANDIDATE_EMAIL, RAW_PASSWORD);
+        BadCredentialsException authenticationException =
+                new BadCredentialsException("Invalid credentials");
+
+        when(authenticationManager.authenticate(any(UsernamePasswordAuthenticationToken.class)))
+                .thenThrow(authenticationException);
+
+        // Act
+        BadCredentialsException thrownException =
+                assertThrows(BadCredentialsException.class, () -> authService.login(request));
+
+        // Assert
+        assertSame(authenticationException, thrownException);
+        verify(loginRateLimitService).checkAllowed(CANDIDATE_EMAIL);
+        verify(loginRateLimitService).recordFailure(CANDIDATE_EMAIL);
+        verify(loginRateLimitService, never()).reset(CANDIDATE_EMAIL);
+        verifyNoInteractions(jwtService, jwtProperties);
     }
 }
