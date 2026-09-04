@@ -3,7 +3,7 @@ package com.tnt.hire_vn.resume.service;
 import com.tnt.hire_vn.common.audit.service.AuditLogService;
 import com.tnt.hire_vn.common.exception.BadRequestException;
 import com.tnt.hire_vn.common.exception.ResourceNotFoundException;
-import com.tnt.hire_vn.resume.dto.ResumeResponse;
+import com.tnt.hire_vn.resume.dto.response.ResumeResponse;
 import com.tnt.hire_vn.resume.entity.Resume;
 import com.tnt.hire_vn.resume.entity.ResumeParseJob;
 import com.tnt.hire_vn.resume.enums.ParsingStatus;

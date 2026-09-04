@@ -1,4 +1,4 @@
-package com.tnt.hire_vn.resume.dto;
+package com.tnt.hire_vn.resume.dto.response;
 
 import com.tnt.hire_vn.resume.enums.ParsingStatus;
 import java.time.Instant;

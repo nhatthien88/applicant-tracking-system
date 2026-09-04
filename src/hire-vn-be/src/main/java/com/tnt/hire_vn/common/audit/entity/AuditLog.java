@@ -8,6 +8,7 @@ import com.tnt.hire_vn.user.entity.User;
 import jakarta.persistence.*;
 import java.time.Instant;
 import lombok.*;
+import org.hibernate.annotations.Immutable;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 import org.springframework.data.annotation.CreatedDate;
@@ -16,6 +17,7 @@ import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 @Entity
 @Table(name = "audit_logs")
 @EntityListeners(AuditingEntityListener.class)
+@Immutable
 @Getter
 @Builder
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
