@@ -209,10 +209,6 @@ class ApplicationApiIntegrationTest extends AbstractPostgresIntegrationTest {
         assertEquals(0, applicationRepository.count());
     }
 
-    // =========================================================
-    // HR application list
-    // =========================================================
-
     @Test
     void getApplicationsByJob_withOwnerHrToken_shouldReturnOnlyRequestedJobApplications()
             throws Exception {
@@ -302,10 +298,6 @@ class ApplicationApiIntegrationTest extends AbstractPostgresIntegrationTest {
                                 .header(HttpHeaders.AUTHORIZATION, bearerTokenFor(candidate)))
                 .andExpect(status().isForbidden());
     }
-
-    // =========================================================
-    // HR application detail
-    // =========================================================
 
     @Test
     void getApplicationDetail_withOwnerHrToken_shouldReturnApplicationDetail() throws Exception {
