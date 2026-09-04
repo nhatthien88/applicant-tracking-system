@@ -19,8 +19,10 @@ public abstract class AbstractPostgresIntegrationTest {
     protected void cleanTestDatabase() {
         try {
             jdbcTemplate.execute("ALTER TABLE audit_logs DISABLE TRIGGER USER");
+            jdbcTemplate.execute("ALTER TABLE application_status_histories DISABLE TRIGGER USER");
             jdbcTemplate.execute("TRUNCATE TABLE users RESTART IDENTITY CASCADE");
         } finally {
+            jdbcTemplate.execute("ALTER TABLE application_status_histories ENABLE TRIGGER USER");
             jdbcTemplate.execute("ALTER TABLE audit_logs ENABLE TRIGGER USER");
         }
     }
