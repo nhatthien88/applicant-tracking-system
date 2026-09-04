@@ -27,7 +27,7 @@ public abstract class AbstractPostgresIntegrationTest {
 
     static {
         POSTGRES =
-                new PostgreSQLContainer("postgres:16-alpine")
+                new PostgreSQLContainer("pgvector/pgvector:pg16")
                         .withDatabaseName("hire_vn_test")
                         .withUsername("test_user")
                         .withPassword("test_password");

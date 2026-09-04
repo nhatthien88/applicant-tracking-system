@@ -2,6 +2,7 @@ package com.tnt.hire_vn.application.repository;
 
 import com.tnt.hire_vn.application.dto.response.ApplicationSummaryResponse;
 import com.tnt.hire_vn.application.entity.Application;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -46,4 +47,7 @@ public interface ApplicationRepository extends JpaRepository<Application, Long> 
 
     @EntityGraph(attributePaths = {"job", "candidate", "resume"})
     Optional<Application> findByIdAndJob_IdAndJob_Hr_Id(Long applicationId, Long jobId, Long hrId);
+
+    @EntityGraph(attributePaths = {"job", "candidate", "resume"})
+    List<Application> findByJob_IdOrderByCreatedAtAsc(Long jobId);
 }
