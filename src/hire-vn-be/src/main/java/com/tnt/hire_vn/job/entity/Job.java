@@ -38,5 +38,7 @@ public class Job extends BaseEntity {
     @Enumerated(EnumType.STRING)
     @Column(name = "job_status", nullable = false)
     @Builder.Default
-    private JobStatus jobStatus = JobStatus.OPEN;
+    private JobStatus jobStatus = JobStatus.DRAFT;
+
+    @Version private Long version;
 }

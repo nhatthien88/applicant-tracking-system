@@ -8,10 +8,14 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.tnt.hire_vn.common.exception.BadRequestException;
+import com.tnt.hire_vn.common.exception.ConflictException;
 import com.tnt.hire_vn.common.exception.ForbiddenActionException;
 import com.tnt.hire_vn.common.exception.ResourceNotFoundException;
 import com.tnt.hire_vn.job.dto.CreateJobRequest;
 import com.tnt.hire_vn.job.dto.JobResponse;
+import com.tnt.hire_vn.job.dto.UpdateJobRequest;
+import com.tnt.hire_vn.job.dto.UpdateJobStatusRequest;
 import com.tnt.hire_vn.job.entity.Job;
 import com.tnt.hire_vn.job.enums.JobStatus;
 import com.tnt.hire_vn.job.repository.JobRepository;
@@ -60,6 +64,7 @@ class JobServiceTest {
                         .jobStatus(jobStatus)
                         .build();
         job.setId(jobId);
+        job.setVersion(0L);
         return job;
     }
 
@@ -80,7 +85,7 @@ class JobServiceTest {
     @InjectMocks private JobService jobService;
 
     @Test
-    void createJob_withActiveHr_shouldCreateOpenJob() {
+    void createJob_withActiveHr_shouldCreateDraftJob() {
         // Arrange
         Long hrId = 1L;
         LocalDate deadline = LocalDate.of(2026, 9, 30);
@@ -118,12 +123,12 @@ class JobServiceTest {
         assertNull(savedJob.getBenefits());
         assertEquals("Ho Chi Minh City", savedJob.getLocation());
         assertEquals(deadline, savedJob.getDeadline());
-        assertEquals(JobStatus.OPEN, savedJob.getJobStatus());
+        assertEquals(JobStatus.DRAFT, savedJob.getJobStatus());
 
         assertEquals(10L, response.id());
         assertEquals(hrId, response.hrId());
         assertEquals("Backend Developer", response.title());
-        assertEquals(JobStatus.OPEN, response.jobStatus());
+        assertEquals(JobStatus.DRAFT, response.jobStatus());
     }
 
     @Test
@@ -318,5 +323,113 @@ class JobServiceTest {
         assertEquals("Hr not found with id: 1", exception.getMessage());
         verify(userRepository).findById(hrId);
         verify(jobRepository, never()).save(any(Job.class));
+    }
+
+    @Test
+    void updateJobStatus_shouldAllowDocumentedLifecycleTransitions() {
+        Long hrId = 1L;
+        Long jobId = 10L;
+        User hr = createUser(hrId, UserRole.HR, true);
+        Job job = createJob(jobId, hr, JobStatus.DRAFT);
+
+        when(jobRepository.findByIdAndHr_Id(jobId, hrId)).thenReturn(Optional.of(job));
+        when(jobRepository.saveAndFlush(job))
+                .thenAnswer(
+                        invocation -> {
+                            job.setVersion(job.getVersion() + 1);
+                            return job;
+                        });
+
+        JobResponse opened =
+                jobService.updateJobStatus(
+                        hrId, jobId, new UpdateJobStatusRequest(0L, JobStatus.OPEN));
+        JobResponse paused =
+                jobService.updateJobStatus(
+                        hrId, jobId, new UpdateJobStatusRequest(1L, JobStatus.PAUSED));
+        JobResponse reopened =
+                jobService.updateJobStatus(
+                        hrId, jobId, new UpdateJobStatusRequest(2L, JobStatus.OPEN));
+        JobResponse closed =
+                jobService.updateJobStatus(
+                        hrId, jobId, new UpdateJobStatusRequest(3L, JobStatus.CLOSED));
+
+        assertEquals(JobStatus.OPEN, opened.jobStatus());
+        assertEquals(JobStatus.PAUSED, paused.jobStatus());
+        assertEquals(JobStatus.OPEN, reopened.jobStatus());
+        assertEquals(JobStatus.CLOSED, closed.jobStatus());
+        verify(jobRepository, org.mockito.Mockito.times(4)).saveAndFlush(job);
+    }
+
+    @Test
+    void updateJobStatus_whenClosedJobIsReopened_shouldRejectTransition() {
+        Long hrId = 1L;
+        Long jobId = 10L;
+        User hr = createUser(hrId, UserRole.HR, true);
+        Job job = createJob(jobId, hr, JobStatus.CLOSED);
+
+        when(jobRepository.findByIdAndHr_Id(jobId, hrId)).thenReturn(Optional.of(job));
+
+        BadRequestException exception =
+                assertThrows(
+                        BadRequestException.class,
+                        () ->
+                                jobService.updateJobStatus(
+                                        hrId,
+                                        jobId,
+                                        new UpdateJobStatusRequest(0L, JobStatus.OPEN)));
+
+        assertEquals("Job status cannot change from CLOSED to OPEN", exception.getMessage());
+        verify(jobRepository, never()).save(any(Job.class));
+    }
+
+    @Test
+    void updateJob_whenClosedJob_shouldRejectContentChanges() {
+        Long hrId = 1L;
+        Long jobId = 10L;
+        User hr = createUser(hrId, UserRole.HR, true);
+        Job job = createJob(jobId, hr, JobStatus.CLOSED);
+        UpdateJobRequest request =
+                new UpdateJobRequest(
+                        0L,
+                        "Updated title",
+                        "Updated description",
+                        "Updated requirements",
+                        null,
+                        "Da Nang",
+                        LocalDate.of(2026, 10, 1));
+
+        when(jobRepository.findByIdAndHr_Id(jobId, hrId)).thenReturn(Optional.of(job));
+
+        BadRequestException exception =
+                assertThrows(
+                        BadRequestException.class,
+                        () -> jobService.updateJob(hrId, jobId, request));
+
+        assertEquals("Closed jobs cannot be edited", exception.getMessage());
+        verify(jobRepository, never()).save(any(Job.class));
+    }
+
+    @Test
+    void updateJobStatus_withStaleVersion_shouldThrowConflictException() {
+        Long hrId = 1L;
+        Long jobId = 10L;
+        User hr = createUser(hrId, UserRole.HR, true);
+        Job job = createJob(jobId, hr, JobStatus.DRAFT);
+        job.setVersion(2L);
+
+        when(jobRepository.findByIdAndHr_Id(jobId, hrId)).thenReturn(Optional.of(job));
+
+        ConflictException exception =
+                assertThrows(
+                        ConflictException.class,
+                        () ->
+                                jobService.updateJobStatus(
+                                        hrId,
+                                        jobId,
+                                        new UpdateJobStatusRequest(1L, JobStatus.OPEN)));
+
+        assertEquals(
+                "Job has been updated. Reload it before saving changes.", exception.getMessage());
+        verify(jobRepository, never()).saveAndFlush(any(Job.class));
     }
 }

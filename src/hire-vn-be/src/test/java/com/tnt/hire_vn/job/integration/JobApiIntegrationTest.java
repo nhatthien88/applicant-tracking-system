@@ -2,11 +2,15 @@ package com.tnt.hire_vn.job.integration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.tnt.hire_vn.job.dto.CreateJobRequest;
+import com.tnt.hire_vn.job.dto.UpdateJobRequest;
+import com.tnt.hire_vn.job.dto.UpdateJobStatusRequest;
 import com.tnt.hire_vn.job.entity.Job;
 import com.tnt.hire_vn.job.enums.JobStatus;
 import com.tnt.hire_vn.job.repository.JobRepository;
@@ -52,7 +56,7 @@ class JobApiIntegrationTest extends AbstractPostgresIntegrationTest {
     }
 
     @Test
-    void createJob_withActiveHrToken_shouldCreateOpenJob() throws Exception {
+    void createJob_withActiveHrToken_shouldCreateDraftJob() throws Exception {
         // Arrange
         User hr = createUser("hr.create@example.com", UserRole.HR);
 
@@ -67,7 +71,7 @@ class JobApiIntegrationTest extends AbstractPostgresIntegrationTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.hrId").value(hr.getId()))
                 .andExpect(jsonPath("$.title").value("Backend Java Developer"))
-                .andExpect(jsonPath("$.jobStatus").value("OPEN"))
+                .andExpect(jsonPath("$.jobStatus").value("DRAFT"))
                 .andExpect(jsonPath("$.deadline").value(FUTURE_DEADLINE.toString()));
 
         // Assert DB
@@ -75,7 +79,7 @@ class JobApiIntegrationTest extends AbstractPostgresIntegrationTest {
 
         assertEquals(hr.getId(), job.getHr().getId());
         assertEquals("Backend Java Developer", job.getTitle());
-        assertEquals(JobStatus.OPEN, job.getJobStatus());
+        assertEquals(JobStatus.DRAFT, job.getJobStatus());
         assertEquals(FUTURE_DEADLINE, job.getDeadline());
     }
 
@@ -206,6 +210,10 @@ class JobApiIntegrationTest extends AbstractPostgresIntegrationTest {
 
         Job openJob = createJob(hr, "Open Job", JobStatus.OPEN);
 
+        createJob(hr, "Draft Job", JobStatus.DRAFT);
+
+        createJob(hr, "Paused Job", JobStatus.PAUSED);
+
         createJob(hr, "Closed Job", JobStatus.CLOSED);
 
         // Act + Assert
@@ -262,6 +270,89 @@ class JobApiIntegrationTest extends AbstractPostgresIntegrationTest {
                 .andExpect(jsonPath("$.path").value(CANDIDATE_JOBS_PATH + "/" + closedJob.getId()));
     }
 
+    @Test
+    void updateJob_withOwnerHrToken_shouldUpdateNonClosedJob() throws Exception {
+        User hr = createUser("hr.update@example.com", UserRole.HR);
+        Job job = createJob(hr, "Draft Job", JobStatus.DRAFT);
+        UpdateJobRequest request =
+                new UpdateJobRequest(
+                        job.getVersion(),
+                        "Updated Backend Developer",
+                        "Build resilient backend services.",
+                        "Java, Spring Boot, PostgreSQL",
+                        "Flexible hours",
+                        "Da Nang",
+                        FUTURE_DEADLINE);
+
+        mockMvc.perform(
+                        put(HR_JOBS_PATH + "/{jobId}", job.getId())
+                                .header(HttpHeaders.AUTHORIZATION, bearerTokenFor(hr))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(jsonMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.title").value("Updated Backend Developer"))
+                .andExpect(jsonPath("$.location").value("Da Nang"))
+                .andExpect(jsonPath("$.jobStatus").value("DRAFT"));
+
+        Job updatedJob = jobRepository.findById(job.getId()).orElseThrow();
+        assertEquals("Updated Backend Developer", updatedJob.getTitle());
+        assertEquals("Da Nang", updatedJob.getLocation());
+    }
+
+    @Test
+    void updateJob_withStaleVersion_shouldReturnConflict() throws Exception {
+        User hr = createUser("hr.stale-version@example.com", UserRole.HR);
+        Job job = createJob(hr, "Draft Job", JobStatus.DRAFT);
+        UpdateJobRequest request =
+                new UpdateJobRequest(
+                        job.getVersion() + 1,
+                        "Updated Backend Developer",
+                        "Build resilient backend services.",
+                        "Java, Spring Boot, PostgreSQL",
+                        "Flexible hours",
+                        "Da Nang",
+                        FUTURE_DEADLINE);
+
+        mockMvc.perform(
+                        put(HR_JOBS_PATH + "/{jobId}", job.getId())
+                                .header(HttpHeaders.AUTHORIZATION, bearerTokenFor(hr))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(jsonMapper.writeValueAsString(request)))
+                .andExpect(status().isConflict())
+                .andExpect(
+                        jsonPath("$.message")
+                                .value("Job has been updated. Reload it before saving changes."));
+
+        assertEquals("Draft Job", jobRepository.findById(job.getId()).orElseThrow().getTitle());
+    }
+
+    @Test
+    void updateJobStatus_shouldAllowOpenPauseReopenAndCloseLifecycle() throws Exception {
+        User hr = createUser("hr.lifecycle@example.com", UserRole.HR);
+        Job job = createJob(hr, "Lifecycle Job", JobStatus.DRAFT);
+
+        updateStatus(hr, job.getId(), JobStatus.OPEN)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.jobStatus").value("OPEN"));
+        updateStatus(hr, job.getId(), JobStatus.PAUSED)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.jobStatus").value("PAUSED"));
+        updateStatus(hr, job.getId(), JobStatus.OPEN)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.jobStatus").value("OPEN"));
+        updateStatus(hr, job.getId(), JobStatus.CLOSED)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.jobStatus").value("CLOSED"));
+        updateStatus(hr, job.getId(), JobStatus.OPEN)
+                .andExpect(status().isBadRequest())
+                .andExpect(
+                        jsonPath("$.message")
+                                .value("Job status cannot change from CLOSED to OPEN"));
+
+        assertEquals(
+                JobStatus.CLOSED, jobRepository.findById(job.getId()).orElseThrow().getJobStatus());
+    }
+
     private CreateJobRequest validCreateJobRequest(LocalDate deadline) {
 
         return new CreateJobRequest(
@@ -301,6 +392,18 @@ class JobApiIntegrationTest extends AbstractPostgresIntegrationTest {
                         .build();
 
         return jobRepository.save(job);
+    }
+
+    private org.springframework.test.web.servlet.ResultActions updateStatus(
+            User hr, Long jobId, JobStatus status) throws Exception {
+        Long version = jobRepository.findById(jobId).orElseThrow().getVersion();
+        return mockMvc.perform(
+                patch(HR_JOBS_PATH + "/{jobId}/status", jobId)
+                        .header(HttpHeaders.AUTHORIZATION, bearerTokenFor(hr))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(
+                                jsonMapper.writeValueAsString(
+                                        new UpdateJobStatusRequest(version, status))));
     }
 
     private String bearerTokenFor(User user) {

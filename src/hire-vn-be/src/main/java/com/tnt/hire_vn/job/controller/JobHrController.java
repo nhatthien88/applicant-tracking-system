@@ -3,6 +3,8 @@ package com.tnt.hire_vn.job.controller;
 import com.tnt.hire_vn.common.dto.PageResponse;
 import com.tnt.hire_vn.job.dto.CreateJobRequest;
 import com.tnt.hire_vn.job.dto.JobResponse;
+import com.tnt.hire_vn.job.dto.UpdateJobRequest;
+import com.tnt.hire_vn.job.dto.UpdateJobStatusRequest;
 import com.tnt.hire_vn.job.service.JobService;
 import com.tnt.hire_vn.security.userdetails.CustomUserDetails;
 import jakarta.validation.Valid;
@@ -43,5 +45,22 @@ public class JobHrController {
     public ResponseEntity<JobResponse> getMyJobDetail(
             @AuthenticationPrincipal CustomUserDetails currentUser, @PathVariable Long jobId) {
         return ResponseEntity.ok(jobService.getMyJobDetail(currentUser.getUserId(), jobId));
+    }
+
+    @PutMapping("{jobId}")
+    public ResponseEntity<JobResponse> updateJob(
+            @AuthenticationPrincipal CustomUserDetails currentUser,
+            @PathVariable Long jobId,
+            @Valid @RequestBody UpdateJobRequest request) {
+        return ResponseEntity.ok(jobService.updateJob(currentUser.getUserId(), jobId, request));
+    }
+
+    @PatchMapping("{jobId}/status")
+    public ResponseEntity<JobResponse> updateJobStatus(
+            @AuthenticationPrincipal CustomUserDetails currentUser,
+            @PathVariable Long jobId,
+            @Valid @RequestBody UpdateJobStatusRequest request) {
+        return ResponseEntity.ok(
+                jobService.updateJobStatus(currentUser.getUserId(), jobId, request));
     }
 }
