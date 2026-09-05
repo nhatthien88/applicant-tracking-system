@@ -1,6 +1,7 @@
 package com.tnt.hire_vn.application.repository;
 
 import com.tnt.hire_vn.application.dto.response.ApplicationSummaryResponse;
+import com.tnt.hire_vn.application.dto.response.CandidateApplicationSummaryResponse;
 import com.tnt.hire_vn.application.entity.Application;
 import java.util.List;
 import java.util.Optional;
@@ -45,8 +46,40 @@ public interface ApplicationRepository extends JpaRepository<Application, Long> 
     Page<ApplicationSummaryResponse> findSummariesByJobId(
             @Param("jobId") Long jobId, Pageable pageable);
 
+    @Query(
+            value =
+                    """
+                select new com.tnt.hire_vn.application.dto.response.CandidateApplicationSummaryResponse(
+                    application.id,
+                    new com.tnt.hire_vn.application.dto.response.JobInfoResponse(
+                        job.id,
+                        job.title
+                    ),
+                    resume.id,
+                    resume.fileName,
+                    application.status,
+                    application.createdAt,
+                    application.updatedAt
+                )
+                from Application application
+                join application.job job
+                join application.resume resume
+                where application.candidate.id = :candidateId
+                """,
+            countQuery =
+                    """
+                select count(application)
+                from Application application
+                where application.candidate.id = :candidateId
+                """)
+    Page<CandidateApplicationSummaryResponse> findCandidateSummariesByCandidateId(
+            @Param("candidateId") Long candidateId, Pageable pageable);
+
     @EntityGraph(attributePaths = {"job", "candidate", "resume"})
     Optional<Application> findByIdAndJob_IdAndJob_Hr_Id(Long applicationId, Long jobId, Long hrId);
+
+    @EntityGraph(attributePaths = {"job", "candidate", "resume"})
+    Optional<Application> findByIdAndCandidate_Id(Long applicationId, Long candidateId);
 
     @EntityGraph(attributePaths = {"job", "candidate", "resume"})
     List<Application> findByJob_IdOrderByCreatedAtAsc(Long jobId);

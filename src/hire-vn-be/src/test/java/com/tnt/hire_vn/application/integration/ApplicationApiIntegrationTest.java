@@ -10,6 +10,10 @@ import com.tnt.hire_vn.application.dto.request.ApplyJobRequest;
 import com.tnt.hire_vn.application.entity.Application;
 import com.tnt.hire_vn.application.enums.ApplicationStatus;
 import com.tnt.hire_vn.application.repository.ApplicationRepository;
+import com.tnt.hire_vn.common.audit.entity.AuditLog;
+import com.tnt.hire_vn.common.audit.enums.AuditAction;
+import com.tnt.hire_vn.common.audit.enums.AuditEntityType;
+import com.tnt.hire_vn.common.audit.repository.AuditLogRepository;
 import com.tnt.hire_vn.job.entity.Job;
 import com.tnt.hire_vn.job.enums.JobStatus;
 import com.tnt.hire_vn.job.repository.JobRepository;
@@ -41,6 +45,8 @@ class ApplicationApiIntegrationTest extends AbstractPostgresIntegrationTest {
 
     private static final String CANDIDATE_JOBS_PATH = "/api/v1/candidate/jobs";
 
+    private static final String CANDIDATE_APPLICATIONS_PATH = "/api/v1/candidate/applications";
+
     private static final String HR_APPLICATIONS_PATH = "/api/v1/hr/jobs/{jobId}/applications";
 
     private static final LocalDate FUTURE_DEADLINE = LocalDate.of(2099, 12, 31);
@@ -58,6 +64,8 @@ class ApplicationApiIntegrationTest extends AbstractPostgresIntegrationTest {
     @Autowired private ResumeRepository resumeRepository;
 
     @Autowired private ApplicationRepository applicationRepository;
+
+    @Autowired private AuditLogRepository auditLogRepository;
 
     @Autowired private PasswordEncoder passwordEncoder;
 
@@ -210,6 +218,69 @@ class ApplicationApiIntegrationTest extends AbstractPostgresIntegrationTest {
     }
 
     @Test
+    void getMyApplications_shouldReturnOnlyAuthenticatedCandidateApplications() throws Exception {
+        User candidate = createCandidate("candidate.my-applications@example.com", "Candidate Mine");
+        User anotherCandidate =
+                createCandidate("candidate.another-applications@example.com", "Candidate Another");
+        User hr = createUser("hr.my-applications@example.com", UserRole.HR);
+        Job firstJob = createJob(hr, "First Job", JobStatus.OPEN);
+        Job secondJob = createJob(hr, "Second Job", JobStatus.OPEN);
+
+        Application firstApplication =
+                createApplication(candidate, firstJob, createResume(candidate, "first.pdf"));
+        Application secondApplication =
+                createApplication(candidate, secondJob, createResume(candidate, "second.pdf"));
+        createApplication(
+                anotherCandidate,
+                firstJob,
+                createResume(anotherCandidate, "another-candidate.pdf"));
+
+        mockMvc.perform(
+                        get(CANDIDATE_APPLICATIONS_PATH)
+                                .header(HttpHeaders.AUTHORIZATION, bearerTokenFor(candidate))
+                                .param("page", "0")
+                                .param("size", "10"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(2))
+                .andExpect(jsonPath("$.data.length()").value(2))
+                .andExpect(
+                        jsonPath("$.data[?(@.id == " + firstApplication.getId() + ")]")
+                                .isNotEmpty())
+                .andExpect(
+                        jsonPath("$.data[?(@.id == " + secondApplication.getId() + ")]")
+                                .isNotEmpty())
+                .andExpect(jsonPath("$.data[0].job.id").isNotEmpty())
+                .andExpect(jsonPath("$.data[0].status").value("PENDING"));
+    }
+
+    @Test
+    void getMyApplicationDetail_forAnotherCandidateApplication_shouldReturnNotFound()
+            throws Exception {
+        User candidate = createCandidate("candidate.own-detail@example.com", "Candidate Own");
+        User anotherCandidate =
+                createCandidate("candidate.other-detail@example.com", "Candidate Other");
+        User hr = createUser("hr.own-detail@example.com", UserRole.HR);
+        Job job = createJob(hr, "Private Job", JobStatus.OPEN);
+        Application anotherApplication =
+                createApplication(
+                        anotherCandidate,
+                        job,
+                        createResume(anotherCandidate, "private-application.pdf"));
+
+        mockMvc.perform(
+                        get(
+                                        CANDIDATE_APPLICATIONS_PATH + "/{applicationId}",
+                                        anotherApplication.getId())
+                                .header(HttpHeaders.AUTHORIZATION, bearerTokenFor(candidate)))
+                .andExpect(status().isNotFound())
+                .andExpect(
+                        jsonPath("$.message")
+                                .value(
+                                        "Application not found with id: "
+                                                + anotherApplication.getId()));
+    }
+
+    @Test
     void getApplicationsByJob_withOwnerHrToken_shouldReturnOnlyRequestedJobApplications()
             throws Exception {
 
@@ -261,6 +332,13 @@ class ApplicationApiIntegrationTest extends AbstractPostgresIntegrationTest {
         assertEquals(ApplicationStatus.PENDING, applicationOne.getStatus());
 
         assertEquals(ApplicationStatus.PENDING, applicationTwo.getStatus());
+
+        AuditLog auditLog = auditLogRepository.findAll().getFirst();
+        assertEquals(AuditAction.JOB_APPLICATIONS_VIEWED, auditLog.getAction());
+        assertEquals(AuditEntityType.JOB, auditLog.getEntityType());
+        assertEquals(targetJob.getId(), auditLog.getEntityId());
+        assertEquals(hr.getId(), auditLog.getActor().getId());
+        assertEquals(2, auditLog.getMetadata().path("returnedApplicationCount").asInt());
     }
 
     @Test
@@ -325,6 +403,12 @@ class ApplicationApiIntegrationTest extends AbstractPostgresIntegrationTest {
                 .andExpect(jsonPath("$.candidate.fullName").value("Candidate Detail"))
                 .andExpect(jsonPath("$.resume.id").value(resume.getId()))
                 .andExpect(jsonPath("$.status").value("PENDING"));
+
+        AuditLog auditLog = auditLogRepository.findAll().getFirst();
+        assertEquals(AuditAction.APPLICATION_VIEWED, auditLog.getAction());
+        assertEquals(AuditEntityType.APPLICATION, auditLog.getEntityType());
+        assertEquals(application.getId(), auditLog.getEntityId());
+        assertEquals(job.getId(), auditLog.getMetadata().path("jobId").asLong());
     }
 
     @Test

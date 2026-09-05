@@ -125,6 +125,51 @@ public class AuditLogService {
     }
 
     /**
+     * Records an HR view of the candidate list for one owned job without retaining candidate PII.
+     *
+     * @param actor HR user who viewed the list
+     * @param jobId job that scoped the list
+     * @param returnedApplicationCount number of applications returned on the requested page
+     */
+    @Transactional
+    public void recordJobApplicationsView(User actor, Long jobId, int returnedApplicationCount) {
+        ObjectNode metadata =
+                JSON.objectNode().put("returnedApplicationCount", returnedApplicationCount);
+
+        auditLogRepository.save(
+                AuditLog.builder()
+                        .actor(actor)
+                        .actorType(AuditActorType.USER)
+                        .action(AuditAction.JOB_APPLICATIONS_VIEWED)
+                        .entityType(AuditEntityType.JOB)
+                        .entityId(jobId)
+                        .metadata(metadata)
+                        .build());
+    }
+
+    /**
+     * Records an HR view of one candidate application without copying its PII into the audit log.
+     *
+     * @param actor HR user who viewed the application
+     * @param applicationId viewed application id
+     * @param jobId job that scopes the HR user's access
+     */
+    @Transactional
+    public void recordApplicationView(User actor, Long applicationId, Long jobId) {
+        ObjectNode metadata = JSON.objectNode().put("jobId", jobId);
+
+        auditLogRepository.save(
+                AuditLog.builder()
+                        .actor(actor)
+                        .actorType(AuditActorType.USER)
+                        .action(AuditAction.APPLICATION_VIEWED)
+                        .entityType(AuditEntityType.APPLICATION)
+                        .entityId(applicationId)
+                        .metadata(metadata)
+                        .build());
+    }
+
+    /**
      * Records a human-initiated application status decision without retaining candidate content.
      *
      * @param actor HR or administrator who changed the status

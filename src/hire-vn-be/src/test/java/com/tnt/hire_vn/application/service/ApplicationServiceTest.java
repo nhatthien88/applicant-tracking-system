@@ -9,6 +9,7 @@ import com.tnt.hire_vn.application.dto.response.ApplicationSummaryResponse;
 import com.tnt.hire_vn.application.entity.Application;
 import com.tnt.hire_vn.application.enums.ApplicationStatus;
 import com.tnt.hire_vn.application.repository.ApplicationRepository;
+import com.tnt.hire_vn.common.audit.service.AuditLogService;
 import com.tnt.hire_vn.common.exception.BadRequestException;
 import com.tnt.hire_vn.common.exception.ConflictException;
 import com.tnt.hire_vn.common.exception.ForbiddenActionException;
@@ -50,6 +51,7 @@ public class ApplicationServiceTest {
     @Mock private JobRepository jobRepository;
     @Mock private ResumeRepository resumeRepository;
     @Mock private ParsedResumeRepository parsedResumeRepository;
+    @Mock private AuditLogService auditLogService;
 
     @InjectMocks private ApplicationService applicationService;
 
@@ -437,6 +439,7 @@ public class ApplicationServiceTest {
 
         verify(jobRepository).findByIdAndHr_Id(jobId, hrId);
         verify(applicationRepository).findSummariesByJobId(jobId, pageable);
+        verify(auditLogService).recordJobApplicationsView(hr, jobId, 1);
     }
 
     @Test
@@ -463,7 +466,8 @@ public class ApplicationServiceTest {
                 userRepository,
                 userProfileRepository,
                 resumeRepository,
-                parsedResumeRepository);
+                parsedResumeRepository,
+                auditLogService);
     }
 
     @Test
@@ -542,5 +546,6 @@ public class ApplicationServiceTest {
         verify(applicationRepository).findByIdAndJob_IdAndJob_Hr_Id(applicationId, jobId, hrId);
         verify(userProfileRepository).findByUser_Id(candidateId);
         verify(parsedResumeRepository).findByResume_Id(resumeId);
+        verify(auditLogService).recordApplicationView(hr, applicationId, jobId);
     }
 }
