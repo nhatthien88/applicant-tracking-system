@@ -44,6 +44,26 @@ HR may manage only applications belonging to its job:
 
 Admin has the corresponding cross-job endpoints under `/api/v1/admin/applications/{applicationId}`.
 
+## Job lifecycle and application visibility
+
+New jobs start as `DRAFT`. HR may move a job through `DRAFT → OPEN ↔ PAUSED → CLOSED`;
+`CLOSED` is terminal. Candidates can list and view only `OPEN` jobs.
+
+HR updates use the version returned by the job API to avoid overwriting a concurrent update:
+
+- `PUT /api/v1/hr/jobs/{jobId}` replaces job content.
+- `PATCH /api/v1/hr/jobs/{jobId}/status` changes its status.
+
+Both request bodies require `version`; a stale version returns HTTP `409` and the client should reload.
+
+Candidates can see only their own applications:
+
+- `GET /api/v1/candidate/applications`
+- `GET /api/v1/candidate/applications/{applicationId}`
+
+When HR reads an application's list or detail, the backend records an append-only audit event without
+copying candidate PII into audit metadata.
+
 ## Run The Backend
 
 From this folder:

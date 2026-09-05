@@ -1,23 +1,73 @@
-# Kiểm thử cập nhật trạng thái ứng viên (G2)
+# Test case — Quyết định trạng thái application
 
-Phạm vi: HR sở hữu Job hoặc Admin thay đổi trạng thái ứng viên sau khi CV đã được HR review.
+Alias lịch sử: `AS-01..07`. Mã chuẩn hiện hành: `TC-APP-007..010`. Kỹ thuật: bảng quyết định
+`role × ownership × reviewStatus × requestedStatus`. Bằng chứng Pass: Round 1, 2026-09-05.
+## TC-APP-007 — HR sở hữu job đổi trạng thái khi CV đã review
 
-| Mã | API / tình huống | Kết quả mong đợi |
-| --- | --- | --- |
-| AS-01 | HR sở hữu Job `PATCH /api/v1/hr/jobs/{jobId}/applications/{applicationId}/status` với CV `REVIEWED` | HTTP 200; status mới được lưu, có một dòng history và audit `APPLICATION_STATUS_CHANGED`. |
-| AS-02 | HR đổi status khi CV `PENDING_REVIEW` | HTTP 400; status, history và audit không đổi. |
-| AS-03 | HR khác gọi endpoint của Job không sở hữu | HTTP 404; không lộ hoặc thay đổi application. |
-| AS-04 | Candidate gọi endpoint HR | HTTP 403. |
-| AS-05 | Admin đổi status application bất kỳ có CV `REVIEWED` | HTTP 200; history ghi đúng admin là người thay đổi. |
-| AS-06 | HR xem `GET /api/v1/hr/jobs/{jobId}/applications/{applicationId}/status-history` | HTTP 200; trả theo thời gian tăng dần, chỉ gồm status, actor id và thời điểm; không có PII. |
-| AS-07 | Gửi lại đúng status hiện tại | HTTP 200; idempotent, không tạo history/audit trùng. |
+| Trường           | Nội dung                                                                                                         |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Mã TC            | TC-APP-007                                                                                                       |
+| Chức năng / UC   | UC HR ra quyết định; BR-03, BR-08                                                                                |
+| Mục tiêu         | Lưu quyết định do con người tạo, history và audit.                                                               |
+| Tiền điều kiện   | H sở hữu J; A thuộc J; parsed resume của A là `REVIEWED`; A đang `PENDING`.                                      |
+| Dữ liệu đầu vào  | `PATCH /api/v1/hr/jobs/{J}/applications/{A}/status`; token H; body `{"status":"ACCEPTED"}`.                      |
+| Các bước         | 1. H gửi request. 2. Kiểm A, status history và audit log.                                                        |
+| Kết quả mong đợi | HTTP `200`; A là `ACCEPTED`; có một history `PENDING→ACCEPTED`; audit `APPLICATION_STATUS_CHANGED`.              |
+| Kết quả thực tế  | `ApplicationStatusApiIntegrationTest.updateStatus_withOwnerHrAndReviewedResume_shouldWriteHistoryAndAudit` pass. |
+| Trạng thái       | Pass — Round 1, 2026-09-05,                                                                            |
 
-## Kiểm tra tự động
+## TC-APP-008 — Chặn quyết định khi CV chưa review
 
-Từ `src/hire-vn-be`:
+| Trường           | Nội dung                                                                                                              |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Mã TC            | TC-APP-008                                                                                                            |
+| Chức năng / UC   | UC HR ra quyết định; BR-03                                                                                            |
+| Mục tiêu         | Không cho máy/chưa review dẫn tới quyết định.                                                                         |
+| Tiền điều kiện   | H sở hữu J/A; parsed resume `PENDING_REVIEW`; A `PENDING`.                                                            |
+| Dữ liệu đầu vào  | `PATCH /api/v1/hr/jobs/{J}/applications/{A}/status`; token H; body `{"status":"ACCEPTED"}`.                           |
+| Các bước         | 1. H gửi request. 2. Kiểm A, history, audit.                                                                          |
+| Kết quả mong đợi | HTTP `400`; status vẫn `PENDING`; không có history/audit mới.                                                         |
+| Kết quả thực tế  | `ApplicationStatusApiIntegrationTest.updateStatus_withPendingReviewResume_shouldReturnBadRequestWithoutHistory` pass. |
+| Trạng thái       | Pass — Round 1, 2026-09-05,                                                                                 |
 
-```bash
-mvn spotless:check test "-Dtest=ApplicationStatusServiceTest,ApplicationStatusApiIntegrationTest"
-```
+## TC-APP-009 — Chặn HR khác và candidate đổi trạng thái
 
-Các test dùng dữ liệu giả và Testcontainers PostgreSQL pgvector, không gọi Gemini.
+| Trường           | Nội dung                                                                                                           |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Mã TC            | TC-APP-009                                                                                                         |
+| Chức năng / UC   | UC HR ra quyết định; SE-05, SE-06, BR-08                                                                           |
+| Mục tiêu         | Áp dụng cả role authorization và ownership.                                                                        |
+| Tiền điều kiện   | H sở hữu J/A; H2 và candidate C không có quyền đổi A.                                                              |
+| Dữ liệu đầu vào  | PATCH status với token H2, sau đó token C.                                                                         |
+| Các bước         | 1. H2 gửi request. 2. C gửi request. 3. Kiểm A/history/audit.                                                      |
+| Kết quả mong đợi | H2 nhận `404`; C nhận `403`; application không đổi.                                                                |
+| Kết quả thực tế  | `updateStatus_withAnotherHr_shouldReturnNotFound` và `updateStatus_withCandidateToken_shouldReturnForbidden` pass. |
+| Trạng thái       | Pass — Round 1, 2026-09-05,                                                                              |
+
+## TC-APP-010 — Admin đổi application bất kỳ đã review
+
+| Trường           | Nội dung                                                                                            |
+| ---------------- | --------------------------------------------------------------------------------------------------- |
+| Mã TC            | TC-APP-010                                                                                          |
+| Chức năng / UC   | UC Admin quản lý application; BR-08                                                                 |
+| Mục tiêu         | Admin được phép quyết định cross-job nhưng vẫn có history.                                          |
+| Tiền điều kiện   | Admin A; application X có CV `REVIEWED`.                                                            |
+| Dữ liệu đầu vào  | `PATCH /api/v1/admin/applications/{X}/status`; token Admin; body `{"status":"REJECTED"}`.           |
+| Các bước         | 1. Admin gửi request. 2. Kiểm status và history actor.                                              |
+| Kết quả mong đợi | HTTP `200`; status mới được lưu; history có actor là Admin.                                         |
+| Kết quả thực tế  | `ApplicationStatusApiIntegrationTest.updateStatus_withAdmin_shouldChangeAnyApplicationStatus` pass. |
+| Trạng thái       | Pass — Round 1, 2026-09-05,                                                               |
+
+## TC-APP-011 — Gửi lại trạng thái hiện tại là idempotent
+
+| Trường           | Nội dung                                                                                                  |
+| ---------------- | --------------------------------------------------------------------------------------------------------- |
+| Mã TC            | TC-APP-011                                                                                                |
+| Chức năng / UC   | UC HR ra quyết định; BR-08                                                                                |
+| Mục tiêu         | Không tạo history/audit trùng nếu status không thay đổi.                                                  |
+| Tiền điều kiện   | H sở hữu J/A; A đang `ACCEPTED`; parsed resume `REVIEWED`.                                                |
+| Dữ liệu đầu vào  | Gọi service đổi A sang `ACCEPTED` với actor H.                                                            |
+| Các bước         | 1. Gọi service với status hiện tại. 2. Kiểm số history/audit write.                                       |
+| Kết quả mong đợi | Trả response `ACCEPTED`; không lưu history hoặc audit mới.                                                |
+| Kết quả thực tế  | `ApplicationStatusServiceTest.updateStatusForHr_withUnchangedStatus_shouldNotWriteDuplicateHistory` pass. |
+| Trạng thái       | Pass — Round 1, 2026-09-05,                                                                     |
