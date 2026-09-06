@@ -1,0 +1,56 @@
+@baseUrl = http://localhost:8080
+@candidateToken = REPLACE_WITH_DEMO_CANDIDATE_TOKEN
+@hrToken = REPLACE_WITH_DEMO_HR_TOKEN
+@jobId = REPLACE_WITH_JOB_ID
+@resumeId = REPLACE_WITH_RESUME_ID
+
+### Register a demo candidate
+POST {{baseUrl}}/api/v1/auth/register
+Content-Type: application/json
+
+{
+  "fullName": "Demo Candidate",
+  "email": "demo.candidate@example.com",
+  "password": "Password123!"
+}
+
+### Create a draft job
+POST {{baseUrl}}/api/v1/hr/jobs
+Authorization: Bearer {{hrToken}}
+Content-Type: application/json
+
+{
+  "title": "Demo Backend Developer",
+  "description": "Build Spring Boot services.",
+  "requirements": "Java, Spring Boot, PostgreSQL",
+  "benefits": "Demo benefit",
+  "location": "Ho Chi Minh City",
+  "deadline": "2099-12-31"
+}
+
+### Open a job using the version returned by the previous response
+PATCH {{baseUrl}}/api/v1/hr/jobs/{{jobId}}/status
+Authorization: Bearer {{hrToken}}
+Content-Type: application/json
+
+{
+  "version": 0,
+  "status": "OPEN"
+}
+
+### Apply with an owned resume
+POST {{baseUrl}}/api/v1/candidate/jobs/{{jobId}}/applications
+Authorization: Bearer {{candidateToken}}
+Content-Type: application/json
+
+{
+  "resumeId": {{resumeId}}
+}
+
+### Candidate views only own applications
+GET {{baseUrl}}/api/v1/candidate/applications?page=0&size=10
+Authorization: Bearer {{candidateToken}}
+
+### HR views applications for an owned job
+GET {{baseUrl}}/api/v1/hr/jobs/{{jobId}}/applications?page=0&size=10
+Authorization: Bearer {{hrToken}}

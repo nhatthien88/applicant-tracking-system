@@ -14,5 +14,6 @@ public record JobResponse(
         String location,
         LocalDate deadline,
         JobStatus jobStatus,
+        Long version,
         Instant createdAt,
         Instant updatedAt) {}

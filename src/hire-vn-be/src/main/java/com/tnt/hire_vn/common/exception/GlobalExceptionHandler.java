@@ -3,6 +3,7 @@ package com.tnt.hire_vn.common.exception;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Instant;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.AuthenticationException;
@@ -25,6 +26,23 @@ public class GlobalExceptionHandler {
                         "Invalid email or password",
                         request.getRequestURI(),
                         Instant.now());
+        return ResponseEntity.status(status).body(response);
+    }
+
+    // 429
+    @ExceptionHandler(TooManyRequestsException.class)
+    public ResponseEntity<ErrorResponse> handleTooManyRequests(
+            TooManyRequestsException exception, HttpServletRequest request) {
+        HttpStatus status = HttpStatus.TOO_MANY_REQUESTS;
+
+        ErrorResponse response =
+                new ErrorResponse(
+                        status.value(),
+                        status.getReasonPhrase(),
+                        exception.getMessage(),
+                        request.getRequestURI(),
+                        Instant.now());
+
         return ResponseEntity.status(status).body(response);
     }
 
@@ -76,6 +94,20 @@ public class GlobalExceptionHandler {
                         status.value(),
                         status.getReasonPhrase(),
                         exception.getMessage(),
+                        request.getRequestURI(),
+                        Instant.now());
+        return ResponseEntity.status(status).body(response);
+    }
+
+    @ExceptionHandler(OptimisticLockingFailureException.class)
+    public ResponseEntity<ErrorResponse> handleOptimisticLockingFailure(
+            OptimisticLockingFailureException exception, HttpServletRequest request) {
+        HttpStatus status = HttpStatus.CONFLICT;
+        ErrorResponse response =
+                new ErrorResponse(
+                        status.value(),
+                        status.getReasonPhrase(),
+                        "Resource has been updated. Reload it before saving changes.",
                         request.getRequestURI(),
                         Instant.now());
         return ResponseEntity.status(status).body(response);

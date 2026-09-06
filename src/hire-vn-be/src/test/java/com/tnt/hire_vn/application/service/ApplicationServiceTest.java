@@ -9,6 +9,7 @@ import com.tnt.hire_vn.application.dto.response.ApplicationSummaryResponse;
 import com.tnt.hire_vn.application.entity.Application;
 import com.tnt.hire_vn.application.enums.ApplicationStatus;
 import com.tnt.hire_vn.application.repository.ApplicationRepository;
+import com.tnt.hire_vn.common.audit.service.AuditLogService;
 import com.tnt.hire_vn.common.exception.BadRequestException;
 import com.tnt.hire_vn.common.exception.ConflictException;
 import com.tnt.hire_vn.common.exception.ForbiddenActionException;
@@ -50,6 +51,7 @@ public class ApplicationServiceTest {
     @Mock private JobRepository jobRepository;
     @Mock private ResumeRepository resumeRepository;
     @Mock private ParsedResumeRepository parsedResumeRepository;
+    @Mock private AuditLogService auditLogService;
 
     @InjectMocks private ApplicationService applicationService;
 
@@ -87,6 +89,104 @@ public class ApplicationServiceTest {
         resume.setId(resumeId);
 
         return resume;
+    }
+
+    @Test
+    void applyJob_withMissingJob_shouldThrowResourceNotFoundException() {
+        // Arrange
+        Long candidateId = 1L;
+        Long jobId = 10L;
+        ApplyJobRequest request = new ApplyJobRequest(100L);
+
+        when(jobRepository.findById(jobId)).thenReturn(Optional.empty());
+
+        // Act
+        ResourceNotFoundException exception =
+                assertThrows(
+                        ResourceNotFoundException.class,
+                        () -> applicationService.applyJob(candidateId, jobId, request));
+
+        // Assert
+        assertEquals("Job not found with id: 10", exception.getMessage());
+        verify(jobRepository).findById(jobId);
+        verifyNoInteractions(
+                resumeRepository,
+                applicationRepository,
+                userRepository,
+                userProfileRepository,
+                parsedResumeRepository);
+    }
+
+    @Test
+    void applyJob_withMissingCandidate_shouldThrowResourceNotFoundException() {
+        // Arrange
+        Long candidateId = 1L;
+        Long jobId = 10L;
+        Long resumeId = 100L;
+
+        User candidate = createCandidate(candidateId, true);
+        Job openJob = createJob(jobId, JobStatus.OPEN);
+        Resume resume = createResume(resumeId, candidate);
+
+        when(jobRepository.findById(jobId)).thenReturn(Optional.of(openJob));
+        when(resumeRepository.findByIdAndCandidate_IdAndDeletedAtIsNull(resumeId, candidateId))
+                .thenReturn(Optional.of(resume));
+        when(applicationRepository.existsByJob_IdAndCandidate_Id(jobId, candidateId))
+                .thenReturn(false);
+        when(userRepository.findById(candidateId)).thenReturn(Optional.empty());
+
+        // Act
+        ResourceNotFoundException exception =
+                assertThrows(
+                        ResourceNotFoundException.class,
+                        () ->
+                                applicationService.applyJob(
+                                        candidateId, jobId, new ApplyJobRequest(resumeId)));
+
+        // Assert
+        assertEquals("Candidate not found with id: 1", exception.getMessage());
+        verify(applicationRepository, never()).save(any(Application.class));
+        verifyNoInteractions(userProfileRepository, parsedResumeRepository);
+    }
+
+    @Test
+    void applyJob_withNonCandidateUser_shouldThrowForbiddenActionException() {
+        // Arrange
+        Long candidateId = 1L;
+        Long jobId = 10L;
+        Long resumeId = 100L;
+
+        User hrUser =
+                User.builder()
+                        .email("hr@example.com")
+                        .passwordHash("hashed-password")
+                        .role(UserRole.HR)
+                        .isActive(true)
+                        .build();
+        hrUser.setId(candidateId);
+
+        Job openJob = createJob(jobId, JobStatus.OPEN);
+        Resume resume = createResume(resumeId, hrUser);
+
+        when(jobRepository.findById(jobId)).thenReturn(Optional.of(openJob));
+        when(resumeRepository.findByIdAndCandidate_IdAndDeletedAtIsNull(resumeId, candidateId))
+                .thenReturn(Optional.of(resume));
+        when(applicationRepository.existsByJob_IdAndCandidate_Id(jobId, candidateId))
+                .thenReturn(false);
+        when(userRepository.findById(candidateId)).thenReturn(Optional.of(hrUser));
+
+        // Act
+        ForbiddenActionException exception =
+                assertThrows(
+                        ForbiddenActionException.class,
+                        () ->
+                                applicationService.applyJob(
+                                        candidateId, jobId, new ApplyJobRequest(resumeId)));
+
+        // Assert
+        assertEquals("Inactive candidate cannot apply to jobs", exception.getMessage());
+        verify(applicationRepository, never()).save(any(Application.class));
+        verifyNoInteractions(userProfileRepository, parsedResumeRepository);
     }
 
     @Test
@@ -339,6 +439,7 @@ public class ApplicationServiceTest {
 
         verify(jobRepository).findByIdAndHr_Id(jobId, hrId);
         verify(applicationRepository).findSummariesByJobId(jobId, pageable);
+        verify(auditLogService).recordJobApplicationsView(hr, jobId, 1);
     }
 
     @Test
@@ -365,7 +466,8 @@ public class ApplicationServiceTest {
                 userRepository,
                 userProfileRepository,
                 resumeRepository,
-                parsedResumeRepository);
+                parsedResumeRepository,
+                auditLogService);
     }
 
     @Test
@@ -444,5 +546,6 @@ public class ApplicationServiceTest {
         verify(applicationRepository).findByIdAndJob_IdAndJob_Hr_Id(applicationId, jobId, hrId);
         verify(userProfileRepository).findByUser_Id(candidateId);
         verify(parsedResumeRepository).findByResume_Id(resumeId);
+        verify(auditLogService).recordApplicationView(hr, applicationId, jobId);
     }
 }

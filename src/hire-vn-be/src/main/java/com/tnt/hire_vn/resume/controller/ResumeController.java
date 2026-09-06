@@ -1,7 +1,7 @@
 package com.tnt.hire_vn.resume.controller;
 
 import com.tnt.hire_vn.common.dto.PageResponse;
-import com.tnt.hire_vn.resume.dto.ResumeResponse;
+import com.tnt.hire_vn.resume.dto.response.ResumeResponse;
 import com.tnt.hire_vn.resume.service.ResumeService;
 import com.tnt.hire_vn.security.userdetails.CustomUserDetails;
 import lombok.RequiredArgsConstructor;

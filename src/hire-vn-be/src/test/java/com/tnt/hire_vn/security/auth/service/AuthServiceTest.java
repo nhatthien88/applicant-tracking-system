@@ -1,0 +1,185 @@
+package com.tnt.hire_vn.security.auth.service;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import com.tnt.hire_vn.common.exception.ConflictException;
+import com.tnt.hire_vn.security.auth.dto.AuthResponse;
+import com.tnt.hire_vn.security.auth.dto.LoginRequest;
+import com.tnt.hire_vn.security.auth.dto.RegisterRequest;
+import com.tnt.hire_vn.security.jwt.JwtProperties;
+import com.tnt.hire_vn.security.jwt.JwtService;
+import com.tnt.hire_vn.user.entity.User;
+import com.tnt.hire_vn.user.entity.UserProfile;
+import com.tnt.hire_vn.user.enums.UserRole;
+import com.tnt.hire_vn.user.repository.UserProfileRepository;
+import com.tnt.hire_vn.user.repository.UserRepository;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.crypto.password.PasswordEncoder;
+
+@ExtendWith(MockitoExtension.class)
+class AuthServiceTest {
+
+    @Mock private AuthenticationManager authenticationManager;
+    @Mock private JwtService jwtService;
+    @Mock private JwtProperties jwtProperties;
+    @Mock private UserRepository userRepository;
+    @Mock private PasswordEncoder passwordEncoder;
+    @Mock private UserProfileRepository userProfileRepository;
+    @Mock private LoginRateLimitService loginRateLimitService;
+
+    @InjectMocks private AuthService authService;
+
+    private static final Long CANDIDATE_ID = 1L;
+    private static final String CANDIDATE_EMAIL = "candidate@example.com";
+    private static final String REGISTER_FULL_NAME_INPUT = " Test Candidate ";
+    private static final String CANDIDATE_FULL_NAME = "Test Candidate";
+    private static final String RAW_PASSWORD = "test-password";
+    private static final String ENCODED_PASSWORD = "encoded-password";
+    private static final String ACCESS_TOKEN = "access-token";
+    private static final long TOKEN_EXPIRATION_MILLIS = 3_600_000L;
+
+    @Test
+    void register_withNewEmail_shouldCreateActiveCandidateProfileAndReturnToken() {
+        // Arrange
+        RegisterRequest request =
+                new RegisterRequest(
+                        REGISTER_FULL_NAME_INPUT, " Candidate@Example.com ", RAW_PASSWORD);
+
+        when(userRepository.existsByEmail(CANDIDATE_EMAIL)).thenReturn(false);
+        when(passwordEncoder.encode(RAW_PASSWORD)).thenReturn(ENCODED_PASSWORD);
+        when(userRepository.save(any(User.class)))
+                .thenAnswer(
+                        invocation -> {
+                            User savedUser = invocation.getArgument(0);
+                            savedUser.setId(CANDIDATE_ID);
+                            return savedUser;
+                        });
+        when(jwtService.generateAccessToken(any(UserDetails.class))).thenReturn(ACCESS_TOKEN);
+        when(jwtProperties.tokenExpiration()).thenReturn(TOKEN_EXPIRATION_MILLIS);
+
+        // Act
+        AuthResponse response = authService.register(request);
+
+        // Assert
+        ArgumentCaptor<User> userCaptor = ArgumentCaptor.forClass(User.class);
+        verify(userRepository).save(userCaptor.capture());
+
+        User savedUser = userCaptor.getValue();
+        assertEquals(CANDIDATE_EMAIL, savedUser.getEmail());
+        assertEquals(ENCODED_PASSWORD, savedUser.getPasswordHash());
+        assertEquals(UserRole.CANDIDATE, savedUser.getRole());
+        assertTrue(savedUser.isActive());
+
+        ArgumentCaptor<UserProfile> profileCaptor = ArgumentCaptor.forClass(UserProfile.class);
+        verify(userProfileRepository).save(profileCaptor.capture());
+        assertEquals(savedUser, profileCaptor.getValue().getUser());
+        assertEquals(CANDIDATE_FULL_NAME, profileCaptor.getValue().getFullName());
+
+        ArgumentCaptor<UserDetails> userDetailsCaptor = ArgumentCaptor.forClass(UserDetails.class);
+        verify(jwtService).generateAccessToken(userDetailsCaptor.capture());
+        assertEquals(CANDIDATE_EMAIL, userDetailsCaptor.getValue().getUsername());
+
+        assertEquals(ACCESS_TOKEN, response.accessToken());
+        assertEquals("Bearer", response.tokenType());
+        assertEquals(TOKEN_EXPIRATION_MILLIS / 1_000, response.expiresIn());
+
+        verifyNoInteractions(loginRateLimitService);
+    }
+
+    @Test
+    void register_withExistingEmail_shouldThrowConflictException() {
+        // Arrange
+        RegisterRequest request =
+                new RegisterRequest(
+                        REGISTER_FULL_NAME_INPUT, " Candidate@Example.com ", RAW_PASSWORD);
+
+        when(userRepository.existsByEmail(CANDIDATE_EMAIL)).thenReturn(true);
+
+        // Act
+        ConflictException exception =
+                assertThrows(ConflictException.class, () -> authService.register(request));
+
+        // Assert
+        assertEquals("Email already exists: " + CANDIDATE_EMAIL, exception.getMessage());
+        verify(userRepository).existsByEmail(CANDIDATE_EMAIL);
+        verify(userRepository, never()).save(any(User.class));
+        verifyNoInteractions(
+                passwordEncoder,
+                userProfileRepository,
+                jwtService,
+                jwtProperties,
+                authenticationManager,
+                loginRateLimitService);
+    }
+
+    @Test
+    void login_withValidCredentials_shouldAuthenticateAndReturnToken() {
+        // Arrange
+        LoginRequest request = new LoginRequest(CANDIDATE_EMAIL, RAW_PASSWORD);
+        UserDetails userDetails = org.mockito.Mockito.mock(UserDetails.class);
+        Authentication authentication = org.mockito.Mockito.mock(Authentication.class);
+
+        when(authentication.getPrincipal()).thenReturn(userDetails);
+        when(authenticationManager.authenticate(any(UsernamePasswordAuthenticationToken.class)))
+                .thenReturn(authentication);
+        when(jwtService.generateAccessToken(userDetails)).thenReturn(ACCESS_TOKEN);
+        when(jwtProperties.tokenExpiration()).thenReturn(TOKEN_EXPIRATION_MILLIS);
+
+        // Act
+        AuthResponse response = authService.login(request);
+
+        // Assert
+        ArgumentCaptor<UsernamePasswordAuthenticationToken> authenticationCaptor =
+                ArgumentCaptor.forClass(UsernamePasswordAuthenticationToken.class);
+        verify(authenticationManager).authenticate(authenticationCaptor.capture());
+
+        UsernamePasswordAuthenticationToken authenticationRequest = authenticationCaptor.getValue();
+        assertEquals(CANDIDATE_EMAIL, authenticationRequest.getPrincipal());
+        assertEquals(RAW_PASSWORD, authenticationRequest.getCredentials());
+        assertFalse(authenticationRequest.isAuthenticated());
+
+        verify(jwtService).generateAccessToken(userDetails);
+        verify(loginRateLimitService).checkAllowed(CANDIDATE_EMAIL);
+        verify(loginRateLimitService).reset(CANDIDATE_EMAIL);
+        assertEquals(ACCESS_TOKEN, response.accessToken());
+        assertEquals("Bearer", response.tokenType());
+        assertEquals(TOKEN_EXPIRATION_MILLIS / 1_000, response.expiresIn());
+    }
+
+    @Test
+    void login_withInvalidCredentials_shouldRecordFailureAndRethrowException() {
+        // Arrange
+        LoginRequest request = new LoginRequest(CANDIDATE_EMAIL, RAW_PASSWORD);
+        BadCredentialsException authenticationException =
+                new BadCredentialsException("Invalid credentials");
+
+        when(authenticationManager.authenticate(any(UsernamePasswordAuthenticationToken.class)))
+                .thenThrow(authenticationException);
+
+        // Act
+        BadCredentialsException thrownException =
+                assertThrows(BadCredentialsException.class, () -> authService.login(request));
+
+        // Assert
+        assertSame(authenticationException, thrownException);
+        verify(loginRateLimitService).checkAllowed(CANDIDATE_EMAIL);
+        verify(loginRateLimitService).recordFailure(CANDIDATE_EMAIL);
+        verify(loginRateLimitService, never()).reset(CANDIDATE_EMAIL);
+        verifyNoInteractions(jwtService, jwtProperties);
+    }
+}

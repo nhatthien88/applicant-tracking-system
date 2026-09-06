@@ -4,6 +4,7 @@ import com.tnt.hire_vn.application.dto.request.ApplyJobRequest;
 import com.tnt.hire_vn.application.dto.response.*;
 import com.tnt.hire_vn.application.entity.Application;
 import com.tnt.hire_vn.application.repository.ApplicationRepository;
+import com.tnt.hire_vn.common.audit.service.AuditLogService;
 import com.tnt.hire_vn.common.exception.BadRequestException;
 import com.tnt.hire_vn.common.exception.ConflictException;
 import com.tnt.hire_vn.common.exception.ForbiddenActionException;
@@ -34,6 +35,7 @@ public class ApplicationService {
     private final JobRepository jobRepository;
     private final ResumeRepository resumeRepository;
     private final ParsedResumeRepository parsedResumeRepository;
+    private final AuditLogService auditLogService;
 
     /**
      * Creates a pending application for a candidate and an open job.
@@ -137,13 +139,20 @@ public class ApplicationService {
      * @return paged application summaries
      * @throws ResourceNotFoundException when the job does not exist or is not owned by the HR user
      */
-    @Transactional(readOnly = true)
+    @Transactional
     public Page<ApplicationSummaryResponse> getApplicationsByJob(
             Long hrId, Long jobId, Pageable pageable) {
-        jobRepository
-                .findByIdAndHr_Id(jobId, hrId)
-                .orElseThrow(() -> new ResourceNotFoundException("Job", jobId));
-        return applicationRepository.findSummariesByJobId(jobId, pageable);
+        Job job =
+                jobRepository
+                        .findByIdAndHr_Id(jobId, hrId)
+                        .orElseThrow(() -> new ResourceNotFoundException("Job", jobId));
+        Page<ApplicationSummaryResponse> applications =
+                applicationRepository.findSummariesByJobId(jobId, pageable);
+
+        // BR-07: HR access to candidate PII must be traceable without copying PII to the log.
+        auditLogService.recordJobApplicationsView(
+                job.getHr(), jobId, applications.getNumberOfElements());
+        return applications;
     }
 
     /**
@@ -155,12 +164,46 @@ public class ApplicationService {
      * @return application detail
      * @throws ResourceNotFoundException when the application does not belong to the HR user's job
      */
-    @Transactional(readOnly = true)
+    @Transactional
     public ApplicationDetailResponse getApplicationDetail(
             Long hrId, Long jobId, Long applicationId) {
         Application application =
                 applicationRepository
                         .findByIdAndJob_IdAndJob_Hr_Id(applicationId, jobId, hrId)
+                        .orElseThrow(
+                                () -> new ResourceNotFoundException("Application", applicationId));
+
+        // BR-07: HR access to one candidate record must be traceable without storing PII in audit.
+        auditLogService.recordApplicationView(application.getJob().getHr(), applicationId, jobId);
+        return toApplicationDetailResponse(application);
+    }
+
+    /**
+     * Returns a candidate's own applications without exposing applications of other candidates.
+     *
+     * @param candidateId authenticated candidate user id
+     * @param pageable pagination and sorting options
+     * @return paged application summaries for the authenticated candidate
+     */
+    @Transactional(readOnly = true)
+    public Page<CandidateApplicationSummaryResponse> getMyApplications(
+            Long candidateId, Pageable pageable) {
+        return applicationRepository.findCandidateSummariesByCandidateId(candidateId, pageable);
+    }
+
+    /**
+     * Returns one application only when it is owned by the authenticated candidate.
+     *
+     * @param candidateId authenticated candidate user id
+     * @param applicationId application id
+     * @return owned application detail
+     * @throws ResourceNotFoundException when the application does not belong to the candidate
+     */
+    @Transactional(readOnly = true)
+    public ApplicationDetailResponse getMyApplicationDetail(Long candidateId, Long applicationId) {
+        Application application =
+                applicationRepository
+                        .findByIdAndCandidate_Id(applicationId, candidateId)
                         .orElseThrow(
                                 () -> new ResourceNotFoundException("Application", applicationId));
         return toApplicationDetailResponse(application);
