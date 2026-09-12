@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -173,8 +174,8 @@ class ResumeApiIntegrationTest extends AbstractPostgresIntegrationTest {
         uploadResume(candidate, file)
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400))
-                .andExpect(jsonPath("$.error").value("Bad Request"))
-                .andExpect(jsonPath("$.message").value("Only PDF resume files are allowed"))
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.error.message").value("Only PDF resume files are allowed"))
                 .andExpect(jsonPath("$.path").value(RESUMES_PATH));
 
         assertEquals(0, resumeRepository.count());
@@ -197,8 +198,9 @@ class ResumeApiIntegrationTest extends AbstractPostgresIntegrationTest {
         uploadResume(candidate, pdfFile("resume-4.pdf"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400))
-                .andExpect(jsonPath("$.error").value("Bad Request"))
-                .andExpect(jsonPath("$.message").value("Candidate can upload up to 3 resumes"))
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"))
+                .andExpect(
+                        jsonPath("$.error.message").value("Candidate can upload up to 3 resumes"))
                 .andExpect(jsonPath("$.path").value(RESUMES_PATH));
 
         assertEquals(3, resumeRepository.count());
@@ -344,9 +346,10 @@ class ResumeApiIntegrationTest extends AbstractPostgresIntegrationTest {
                                         bearerTokenFor(anotherCandidate)))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404))
-                .andExpect(jsonPath("$.error").value("Not Found"))
+                .andExpect(jsonPath("$.error.code").value("RESOURCE_NOT_FOUND"))
                 .andExpect(
-                        jsonPath("$.message").value("Resume not found with id: " + resume.getId()))
+                        jsonPath("$.error.message")
+                                .value("Resume not found with id: " + resume.getId()))
                 .andExpect(jsonPath("$.path").value(RESUMES_PATH + "/" + resume.getId()));
 
         Resume unchangedResume = resumeRepository.findById(resume.getId()).orElseThrow();
@@ -368,14 +371,88 @@ class ResumeApiIntegrationTest extends AbstractPostgresIntegrationTest {
                                 .header(HttpHeaders.AUTHORIZATION, bearerTokenFor(candidate)))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404))
-                .andExpect(jsonPath("$.error").value("Not Found"))
+                .andExpect(jsonPath("$.error.code").value("RESOURCE_NOT_FOUND"))
                 .andExpect(
-                        jsonPath("$.message")
+                        jsonPath("$.error.message")
                                 .value("Resume not found with id: " + deletedResume.getId()));
 
         Resume resume = resumeRepository.findById(deletedResume.getId()).orElseThrow();
 
         assertEquals(DELETED_AT, resume.getDeletedAt());
+    }
+
+    @Test
+    void retryResumeParsing_withOwnedFailedResume_shouldQueueNewAttemptAndWriteAudit()
+            throws Exception {
+
+        // Arrange
+        User candidate = createUser("candidate.retry@example.com", UserRole.CANDIDATE);
+        Resume resume = createResume(candidate, "retry.pdf", null);
+        resume.setParsingStatus(ParsingStatus.FAILED);
+        resume.setParsingError(ResumeParseJobErrorCode.INVALID_EXTRACTED_TEXT.name());
+        resumeRepository.save(resume);
+
+        ResumeParseJob failedJob =
+                ResumeParseJob.builder()
+                        .resume(resume)
+                        .requestedBy(candidate)
+                        .attemptNumber(1)
+                        .status(ResumeParseJobStatus.FAILED)
+                        .aiProvider("GEMINI")
+                        .aiModel("gemini-test")
+                        .promptVersion("resume-extraction-v1")
+                        .errorCode(ResumeParseJobErrorCode.INVALID_EXTRACTED_TEXT.name())
+                        .completedAt(Instant.parse("2026-09-08T05:00:00Z"))
+                        .build();
+        resumeParseJobRepository.save(failedJob);
+
+        // Act + Assert API
+        mockMvc.perform(
+                        post(RESUMES_PATH + "/{resumeId}/parse/retry", resume.getId())
+                                .header(HttpHeaders.AUTHORIZATION, bearerTokenFor(candidate)))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.id").value(resume.getId()))
+                .andExpect(jsonPath("$.parsingStatus").value("PENDING"));
+
+        // Assert immutable attempt history and safe audit data.
+        assertEquals(2, resumeParseJobRepository.count());
+        ResumeParseJob retryJob =
+                resumeParseJobRepository
+                        .findTopByResume_IdOrderByAttemptNumberDesc(resume.getId())
+                        .orElseThrow();
+        assertEquals(2, retryJob.getAttemptNumber());
+        assertEquals(ResumeParseJobStatus.QUEUED, retryJob.getStatus());
+        assertEquals(ResumeParseJobStatus.FAILED, failedJob.getStatus());
+
+        Resume retriedResume = resumeRepository.findById(resume.getId()).orElseThrow();
+        assertEquals(ParsingStatus.PENDING, retriedResume.getParsingStatus());
+        assertNull(retriedResume.getParsingError());
+
+        AuditLog auditLog = auditLogRepository.findAll().stream().findFirst().orElseThrow();
+        assertEquals(AuditAction.RESUME_PARSE_RETRY_REQUESTED, auditLog.getAction());
+        assertEquals(resume.getId(), auditLog.getEntityId());
+        assertEquals(candidate.getId(), auditLog.getActor().getId());
+        assertEquals(
+                ResumeParseJobErrorCode.INVALID_EXTRACTED_TEXT.name(),
+                auditLog.getMetadata().path("previousErrorCode").asText());
+    }
+
+    @Test
+    void retryResumeParsing_withAnotherCandidateToken_shouldReturnNotFound() throws Exception {
+
+        // Arrange
+        User owner = createUser("candidate.retry-owner@example.com", UserRole.CANDIDATE);
+        User attacker = createUser("candidate.retry-attacker@example.com", UserRole.CANDIDATE);
+        Resume resume = createResume(owner, "private-retry.pdf", null);
+
+        // Act + Assert
+        mockMvc.perform(
+                        post(RESUMES_PATH + "/{resumeId}/parse/retry", resume.getId())
+                                .header(HttpHeaders.AUTHORIZATION, bearerTokenFor(attacker)))
+                .andExpect(status().isNotFound());
+
+        assertEquals(0, resumeParseJobRepository.count());
+        assertEquals(0, auditLogRepository.count());
     }
 
     private ResultActions uploadResume(User candidate, MockMultipartFile file) throws Exception {

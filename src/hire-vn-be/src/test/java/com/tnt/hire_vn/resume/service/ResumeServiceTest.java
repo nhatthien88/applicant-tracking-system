@@ -162,6 +162,44 @@ class ResumeServiceTest {
     }
 
     @Test
+    void retryResumeParsing_withOwnedFailedResume_shouldQueueRetryAndWriteAudit() {
+        // Arrange
+        Long candidateId = 1L;
+        Long resumeId = 10L;
+        User candidate = createCandidate(candidateId);
+        Resume resume =
+                Resume.builder()
+                        .candidate(candidate)
+                        .filePath("resumes/1/resume.pdf")
+                        .fileName("resume.pdf")
+                        .fileType("PDF")
+                        .fileSize(1024L)
+                        .parsingStatus(ParsingStatus.FAILED)
+                        .parsingError(ResumeParseJobErrorCode.INVALID_EXTRACTED_TEXT.name())
+                        .build();
+        resume.setId(resumeId);
+        ResumeParseJob retryJob = ResumeParseJob.builder().resume(resume).attemptNumber(2).build();
+
+        when(resumeRepository.findActiveOwnedByIdForUpdate(resumeId, candidateId))
+                .thenReturn(Optional.of(resume));
+        when(resumeParseJobService.enqueueRetryJob(resume, candidate)).thenReturn(retryJob);
+
+        // Act
+        var response = resumeService.retryResumeParsing(candidateId, resumeId);
+
+        // Assert
+        verify(auditLogService)
+                .recordResumeParsingRetry(
+                        candidate,
+                        resumeId,
+                        1,
+                        2,
+                        ResumeParseJobErrorCode.INVALID_EXTRACTED_TEXT.name());
+        assertEquals(resumeId, response.id());
+        verifyNoInteractions(storageService, resumeParseJobRepository);
+    }
+
+    @Test
     void uploadResume_whenCandidateHasThreeActiveResumes_shouldThrowBadRequestException() {
         // Arrange
         Long candidateId = 1L;
@@ -339,6 +377,27 @@ class ResumeServiceTest {
         assertEquals(ParsingStatus.PENDING, response.parsingStatus());
 
         verifyNoInteractions(resumeParseJobRepository, auditLogService);
+    }
+
+    @Test
+    void uploadResume_whenDatabaseWriteFails_shouldDeleteStoredObject() {
+        // Arrange
+        Long candidateId = 1L;
+        User candidate = createCandidate(candidateId);
+        MultipartFile file = createValidPdfFile();
+        String storedFilePath = "resumes/1/generated-resume.pdf";
+        when(userRepository.findById(candidateId)).thenReturn(Optional.of(candidate));
+        when(resumeRepository.countByCandidate_IdAndDeletedAtIsNull(candidateId)).thenReturn(0L);
+        when(storageService.upload(anyString(), any(), eq(file.getSize()), eq("application/pdf")))
+                .thenReturn(storedFilePath);
+        when(resumeRepository.save(any(Resume.class)))
+                .thenThrow(new IllegalStateException("Database down"));
+
+        // Act / Assert
+        assertThrows(
+                IllegalStateException.class, () -> resumeService.uploadResume(candidateId, file));
+
+        verify(storageService).delete(storedFilePath);
     }
 
     @Test

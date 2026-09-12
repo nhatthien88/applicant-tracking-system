@@ -11,6 +11,8 @@ Rules:
 - confidence must be between 0.0 and 1.0.
 - Preserve the resume language in extracted values.
 - Extract skills, work experiences, and educations when evidence exists.
+- Each item in skills must contain exactly one atomic skill or technology. Never group skills in
+  one item: use ["SQL", "Excel", "Python"], not ["SQL, Excel, Python"].
 - Use empty arrays when skills, work experiences, or educations are absent.
 - Use YYYY or YYYY-MM when a known date is incomplete.
 

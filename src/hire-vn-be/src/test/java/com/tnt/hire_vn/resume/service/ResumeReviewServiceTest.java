@@ -19,6 +19,9 @@ import com.tnt.hire_vn.common.exception.BadRequestException;
 import com.tnt.hire_vn.common.exception.ConflictException;
 import com.tnt.hire_vn.common.exception.ResourceNotFoundException;
 import com.tnt.hire_vn.job.entity.Job;
+import com.tnt.hire_vn.matching.dto.response.MatchingRecalculationJobResponse;
+import com.tnt.hire_vn.matching.enums.MatchingRecalculationJobStatus;
+import com.tnt.hire_vn.matching.service.MatchingRecalculationJobService;
 import com.tnt.hire_vn.resume.dto.request.ReviewParsedResumeRequest;
 import com.tnt.hire_vn.resume.dto.response.ResumeReviewResponse;
 import com.tnt.hire_vn.resume.entity.ParsedResume;
@@ -52,6 +55,7 @@ class ResumeReviewServiceTest {
     @Mock private ApplicationRepository applicationRepository;
     @Mock private ParsedResumeRepository parsedResumeRepository;
     @Mock private AuditLogService auditLogService;
+    @Mock private MatchingRecalculationJobService matchingRecalculationJobService;
 
     private ResumeReviewService resumeReviewService;
 
@@ -62,6 +66,8 @@ class ResumeReviewServiceTest {
                         applicationRepository,
                         parsedResumeRepository,
                         auditLogService,
+                        matchingRecalculationJobService,
+                        new SkillListNormalizer(),
                         Clock.fixed(REVIEWED_AT, ZoneOffset.UTC));
     }
 
@@ -94,6 +100,18 @@ class ResumeReviewServiceTest {
                             saved.setVersion(1L);
                             return saved;
                         });
+        MatchingRecalculationJobResponse matchingJob =
+                new MatchingRecalculationJobResponse(
+                        70L,
+                        JOB_ID,
+                        MatchingRecalculationJobStatus.QUEUED,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null);
+        when(matchingRecalculationJobService.enqueueAfterResumeReview(HR_ID, JOB_ID))
+                .thenReturn(matchingJob);
 
         ResumeReviewResponse response =
                 resumeReviewService.reviewParsedResume(HR_ID, JOB_ID, APPLICATION_ID, request);
@@ -102,6 +120,7 @@ class ResumeReviewServiceTest {
         assertEquals(1L, response.version());
         assertEquals("Nguyen Van An", response.fullName());
         assertEquals(REVIEWED_AT, response.reviewedAt());
+        assertEquals(matchingJob, response.matchingRecalculationJob());
         assertEquals(
                 "Original CV text", ((Map<?, ?>) response.extractionResult()).get("sourceText"));
         assertEquals(originalExtractionResult, parsedResume.getExtractionResult());
@@ -117,6 +136,38 @@ class ResumeReviewServiceTest {
                                 updatedFields ->
                                         updatedFields.containsAll(
                                                 List.of("fullName", "summary", "skills"))));
+        verify(matchingRecalculationJobService).enqueueAfterResumeReview(HR_ID, JOB_ID);
+    }
+
+    @Test
+    void reviewParsedResume_withGroupedSkills_shouldStoreAtomicSkills() {
+        // Arrange
+        User hr = createUser(HR_ID, UserRole.HR);
+        Application application = createApplication(hr);
+        ParsedResume parsedResume = createParsedResume(application.getResume());
+        ReviewParsedResumeRequest request =
+                new ReviewParsedResumeRequest(
+                        0L,
+                        "Nguyen Van An",
+                        "an@example.com",
+                        "0901234567",
+                        "Summary",
+                        values("SQL, Excel, Python"),
+                        values("Experience"),
+                        values("Education"));
+
+        when(applicationRepository.findByIdAndJob_IdAndJob_Hr_Id(APPLICATION_ID, JOB_ID, HR_ID))
+                .thenReturn(Optional.of(application));
+        when(parsedResumeRepository.findByResume_Id(RESUME_ID))
+                .thenReturn(Optional.of(parsedResume));
+        when(parsedResumeRepository.saveAndFlush(any(ParsedResume.class))).thenReturn(parsedResume);
+
+        // Act
+        resumeReviewService.reviewParsedResume(HR_ID, JOB_ID, APPLICATION_ID, request);
+
+        // Assert
+        assertEquals(List.of("SQL", "Excel", "Python"), jsonValues(parsedResume.getSkills()));
+        verify(matchingRecalculationJobService).enqueueAfterResumeReview(HR_ID, JOB_ID);
     }
 
     @Test
@@ -284,5 +335,13 @@ class ResumeReviewServiceTest {
                         java.util.Arrays.stream(values)
                                 .map(JsonNodeFactory.instance::textNode)
                                 .toList());
+    }
+
+    private List<String> jsonValues(JsonNode values) {
+        return values.findValuesAsText("value").isEmpty()
+                ? java.util.stream.StreamSupport.stream(values.spliterator(), false)
+                        .map(JsonNode::asText)
+                        .toList()
+                : values.findValuesAsText("value");
     }
 }

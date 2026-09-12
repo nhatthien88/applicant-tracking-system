@@ -8,6 +8,8 @@ import com.tnt.hire_vn.common.audit.service.AuditLogService;
 import com.tnt.hire_vn.common.exception.BadRequestException;
 import com.tnt.hire_vn.common.exception.ConflictException;
 import com.tnt.hire_vn.common.exception.ResourceNotFoundException;
+import com.tnt.hire_vn.matching.dto.response.MatchingRecalculationJobResponse;
+import com.tnt.hire_vn.matching.service.MatchingRecalculationJobService;
 import com.tnt.hire_vn.resume.dto.request.ReviewParsedResumeRequest;
 import com.tnt.hire_vn.resume.dto.response.ResumeReviewResponse;
 import com.tnt.hire_vn.resume.entity.ParsedResume;
@@ -31,6 +33,8 @@ public class ResumeReviewService {
     private final ApplicationRepository applicationRepository;
     private final ParsedResumeRepository parsedResumeRepository;
     private final AuditLogService auditLogService;
+    private final MatchingRecalculationJobService matchingRecalculationJobService;
+    private final SkillListNormalizer skillListNormalizer;
     private final Clock clock;
 
     /**
@@ -83,7 +87,7 @@ public class ResumeReviewService {
         }
 
         Long previousVersion = parsedResume.getVersion();
-        JsonNode reviewedSkills = toJson(request.skills());
+        JsonNode reviewedSkills = skillListNormalizer.normalizeReviewedSkills(request.skills());
         JsonNode reviewedExperiences = toJson(request.experiences());
         JsonNode reviewedEducations = toJson(request.educations());
         List<String> updatedFields =
@@ -110,6 +114,11 @@ public class ResumeReviewService {
 
         ParsedResume savedParsedResume = parsedResumeRepository.saveAndFlush(parsedResume);
 
+        // BR-03: approved data must become available for asynchronous matching without a second HR
+        // action. The recalculation service coalesces simultaneous reviews for this job.
+        MatchingRecalculationJobResponse recalculationJob =
+                matchingRecalculationJobService.enqueueAfterResumeReview(hrId, jobId);
+
         // BR-04: extractionResult is intentionally never overwritten, so the source trace remains
         // immutable.
         auditLogService.recordParsedResumeReview(
@@ -120,7 +129,7 @@ public class ResumeReviewService {
                 reviewedAt,
                 updatedFields);
 
-        return toResponse(savedParsedResume);
+        return toResponse(savedParsedResume, recalculationJob);
     }
 
     private Application getOwnedApplication(Long hrId, Long jobId, Long applicationId) {
@@ -210,6 +219,11 @@ public class ResumeReviewService {
     }
 
     private ResumeReviewResponse toResponse(ParsedResume parsedResume) {
+        return toResponse(parsedResume, null);
+    }
+
+    private ResumeReviewResponse toResponse(
+            ParsedResume parsedResume, MatchingRecalculationJobResponse recalculationJob) {
         return new ResumeReviewResponse(
                 parsedResume.getId(),
                 parsedResume.getVersion(),
@@ -222,6 +236,7 @@ public class ResumeReviewService {
                 toApiValue(parsedResume.getEducations()),
                 toApiValue(parsedResume.getExtractionResult()),
                 parsedResume.getReviewStatus(),
-                parsedResume.getReviewedAt());
+                parsedResume.getReviewedAt(),
+                recalculationJob);
     }
 }

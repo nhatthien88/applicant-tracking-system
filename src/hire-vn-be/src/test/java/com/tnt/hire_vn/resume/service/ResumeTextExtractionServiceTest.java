@@ -18,7 +18,7 @@ import org.junit.jupiter.api.Test;
 class ResumeTextExtractionServiceTest {
 
     private final ResumeTextExtractionService resumeTextExtractionService =
-            new ResumeTextExtractionService();
+            new ResumeTextExtractionService(new ResumeTextSanitizer());
 
     private byte[] createPdf(String text) throws IOException {
         try (PDDocument document = new PDDocument()) {
@@ -63,14 +63,14 @@ class ResumeTextExtractionServiceTest {
     }
 
     @Test
-    void extractText_withBlankPdf_shouldThrowBadRequestException() throws IOException {
+    void extractText_withBlankPdf_shouldThrowResumeTextExtractionException() throws IOException {
         // Arrange
         ByteArrayInputStream inputStream = new ByteArrayInputStream(createBlankPdf());
 
         // Act
-        BadRequestException exception =
+        ResumeTextExtractionException exception =
                 assertThrows(
-                        BadRequestException.class,
+                        ResumeTextExtractionException.class,
                         () -> resumeTextExtractionService.extractText(inputStream));
 
         // Assert

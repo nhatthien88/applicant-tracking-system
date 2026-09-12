@@ -13,6 +13,9 @@ import static org.mockito.Mockito.when;
 
 import com.tnt.hire_vn.common.ai.gemini.config.GeminiProperties;
 import com.tnt.hire_vn.common.ai.resume.ResumeExtractionResult;
+import com.tnt.hire_vn.common.exception.BadRequestException;
+import com.tnt.hire_vn.resume.config.ResumeParsingBudgetProperties;
+import com.tnt.hire_vn.resume.config.ResumeParsingRetryProperties;
 import com.tnt.hire_vn.resume.entity.ParsedResume;
 import com.tnt.hire_vn.resume.entity.Resume;
 import com.tnt.hire_vn.resume.entity.ResumeParseJob;
@@ -75,7 +78,13 @@ class ResumeParseJobServiceTest {
     void setUp() {
         GeminiProperties geminiProperties =
                 new GeminiProperties(
-                        "test-api-key", "gemini-test-model", "http://localhost", 1000, 1000);
+                        "test-api-key",
+                        "gemini-test-model",
+                        "http://localhost",
+                        1000,
+                        1000,
+                        5000,
+                        30000);
 
         resumeParseJobService =
                 new ResumeParseJobService(
@@ -84,7 +93,9 @@ class ResumeParseJobServiceTest {
                         clock,
                         resumeRepository,
                         parsedResumeRepository,
-                        resumeExtractionResultMapper);
+                        resumeExtractionResultMapper,
+                        new ResumeParsingBudgetProperties(2, 50),
+                        new ResumeParsingRetryProperties(3));
     }
 
     private User createCandidate(Long candidateId) {
@@ -136,8 +147,66 @@ class ResumeParseJobServiceTest {
     }
 
     @Test
+    void enqueueRetryJob_withFailedLatestAttempt_shouldQueueASecondAttempt() {
+        // Arrange
+        User candidate = createCandidate(1L);
+        Resume resume = createResume(10L, candidate);
+        resume.setParsingStatus(ParsingStatus.FAILED);
+        resume.setParsingError(ResumeParseJobErrorCode.INVALID_EXTRACTED_TEXT.name());
+        ResumeParseJob failedJob = createParseJob(20L, resume, ResumeParseJobStatus.FAILED);
+        failedJob.setAttemptNumber(1);
+        failedJob.setErrorCode(ResumeParseJobErrorCode.INVALID_EXTRACTED_TEXT.name());
+
+        when(parsedResumeRepository.existsByResume_Id(resume.getId())).thenReturn(false);
+        when(resumeParseJobRepository.findByResume_IdAndStatusIn(eq(resume.getId()), any()))
+                .thenReturn(List.of());
+        when(resumeParseJobRepository.findTopByResume_IdOrderByAttemptNumberDesc(resume.getId()))
+                .thenReturn(Optional.of(failedJob));
+        when(resumeParseJobRepository.save(any(ResumeParseJob.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        // Act
+        ResumeParseJob retryJob = resumeParseJobService.enqueueRetryJob(resume, candidate);
+
+        // Assert
+        assertEquals(resume, retryJob.getResume());
+        assertEquals(candidate, retryJob.getRequestedBy());
+        assertEquals(2, retryJob.getAttemptNumber());
+        assertEquals(ResumeParseJobStatus.QUEUED, retryJob.getStatus());
+        assertEquals(ParsingStatus.PENDING, resume.getParsingStatus());
+        assertNull(resume.getParsingError());
+        verify(resumeParseJobRepository).save(retryJob);
+    }
+
+    @Test
+    void enqueueRetryJob_whenRetryLimitIsReached_shouldRejectWithoutSaving() {
+        // Arrange
+        User candidate = createCandidate(1L);
+        Resume resume = createResume(10L, candidate);
+        ResumeParseJob failedJob = createParseJob(20L, resume, ResumeParseJobStatus.FAILED);
+        failedJob.setAttemptNumber(3);
+
+        when(parsedResumeRepository.existsByResume_Id(resume.getId())).thenReturn(false);
+        when(resumeParseJobRepository.findByResume_IdAndStatusIn(eq(resume.getId()), any()))
+                .thenReturn(List.of());
+        when(resumeParseJobRepository.findTopByResume_IdOrderByAttemptNumberDesc(resume.getId()))
+                .thenReturn(Optional.of(failedJob));
+
+        // Act + Assert
+        BadRequestException exception =
+                org.junit.jupiter.api.Assertions.assertThrows(
+                        BadRequestException.class,
+                        () -> resumeParseJobService.enqueueRetryJob(resume, candidate));
+
+        assertEquals("Resume parsing retry limit has been reached", exception.getMessage());
+        verify(resumeParseJobRepository, never()).save(any(ResumeParseJob.class));
+    }
+
+    @Test
     void claimNextQueuedJob_whenQueueIsEmpty_shouldReturnEmpty() {
         // Arrange
+        Instant now = Instant.parse("2026-09-01T10:00:00Z");
+        when(clock.instant()).thenReturn(now);
         when(resumeParseJobRepository.findNextJobsForUpdate(
                         eq(ResumeParseJobStatus.QUEUED), any(Pageable.class)))
                 .thenReturn(List.of());
@@ -147,7 +216,24 @@ class ResumeParseJobServiceTest {
 
         // Assert
         assertTrue(result.isEmpty());
-        verifyNoInteractions(clock);
+        verify(clock).instant();
+    }
+
+    @Test
+    void claimNextQueuedJob_whenMinuteBudgetIsReached_shouldNotClaimAJob() {
+        // Arrange
+        Instant now = Instant.parse("2026-09-01T10:00:00Z");
+        when(clock.instant()).thenReturn(now);
+        when(resumeParseJobRepository.countByStartedAtBetween(now.minusSeconds(60), now))
+                .thenReturn(2L);
+
+        // Act
+        Optional<Long> result = resumeParseJobService.claimNextQueuedJob();
+
+        // Assert
+        assertTrue(result.isEmpty());
+        verify(resumeParseJobRepository, never())
+                .findNextJobsForUpdate(eq(ResumeParseJobStatus.QUEUED), any(Pageable.class));
     }
 
     @Test

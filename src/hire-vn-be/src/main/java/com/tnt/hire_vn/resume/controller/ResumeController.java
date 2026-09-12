@@ -32,6 +32,14 @@ public class ResumeController {
                 PageResponse.fromList(resumeService.getResumes(currentUser.getUserId())));
     }
 
+    @PostMapping("{resumeId}/parse/retry")
+    public ResponseEntity<ResumeResponse> retryResumeParsing(
+            @AuthenticationPrincipal CustomUserDetails currentUser, @PathVariable Long resumeId) {
+        ResumeResponse response =
+                resumeService.retryResumeParsing(currentUser.getUserId(), resumeId);
+        return ResponseEntity.status(HttpStatus.ACCEPTED).body(response);
+    }
+
     @DeleteMapping("{resumeId}")
     public ResponseEntity<Void> deleteResume(
             @AuthenticationPrincipal CustomUserDetails currentUser, @PathVariable Long resumeId) {

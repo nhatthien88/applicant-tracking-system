@@ -13,20 +13,26 @@ import org.springframework.web.multipart.MultipartFile;
 @Service
 @RequiredArgsConstructor
 public class ResumeTextExtractionService {
+    private final ResumeTextSanitizer resumeTextSanitizer;
+
     /**
      * Extracts raw text from a PDF content stream.
      *
      * @param pdfContent open PDF content stream; caller remains responsible for closing it
      * @return extracted raw text
-     * @throws BadRequestException when the PDF cannot be read or has no text content
+     * @throws ResumeTextExtractionException when the PDF has no usable text after normalization
+     * @throws BadRequestException when the PDF cannot be read
      */
     public String extractText(InputStream pdfContent) {
         // BR-02: Uploaded resumes must be extracted before matching can use structured data.
         try (PDDocument document = Loader.loadPDF(pdfContent.readAllBytes())) {
-            String rawText = new PDFTextStripper().getText(document).trim();
+            // PDFBox can emit a NUL for glyphs without a Unicode mapping, such as icon fonts.
+            String rawText =
+                    resumeTextSanitizer.sanitize(new PDFTextStripper().getText(document)).trim();
 
             if (rawText.isBlank()) {
-                throw new BadRequestException("Resume PDF does not contain readable text");
+                throw new ResumeTextExtractionException(
+                        "Resume PDF does not contain readable text");
             }
 
             return rawText;
@@ -40,7 +46,8 @@ public class ResumeTextExtractionService {
      *
      * @param file uploaded PDF resume file
      * @return extracted raw text
-     * @throws BadRequestException when the PDF cannot be read or has no text content
+     * @throws ResumeTextExtractionException when the PDF has no usable text after normalization
+     * @throws BadRequestException when the PDF cannot be read
      */
     public String extractText(MultipartFile file) {
         try (InputStream pdfContent = file.getInputStream()) {
