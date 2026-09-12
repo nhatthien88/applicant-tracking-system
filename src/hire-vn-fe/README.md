@@ -1,36 +1,75 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Frontend Hire VN
 
-## Getting Started
+## Giới thiệu
 
-First, run the development server:
+Đây là frontend Next.js của Hire VN. Frontend đã tích hợp các luồng ATS MVP: đăng ký/đăng nhập,
+khám phá và nộp đơn vào job, quản lý job cho HR, tải CV PDF, xem/duyệt dữ liệu CV, theo dõi đơn,
+xem matching/xếp hạng, cập nhật profile và quản trị tài khoản nhân sự. Backend API hiện chạy mặc định tại
+`http://localhost:8080`; chi tiết API và Swagger nằm trong
+[README backend](../hire-vn-be/README.md).
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
+## Yêu cầu môi trường
+
+- Node.js 20 trở lên
+- pnpm
+
+## Cài đặt và chạy phát triển
+
+Từ thư mục này:
+
+```powershell
+pnpm install
 pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Mở `http://localhost:3000` trên trình duyệt. Backend CORS cục bộ mặc định chỉ cho phép origin này.
+Khởi động PostgreSQL và backend theo [README gốc](../../README.md) trước khi tích hợp API.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Scripts
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```powershell
+pnpm dev
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm build
+pnpm start
+pnpm format:check
+```
 
-## Learn More
+- `dev`: chạy Next.js ở chế độ phát triển.
+- `lint`: chạy ESLint.
+- `typecheck`: kiểm tra TypeScript không phát sinh tệp build.
+- `test`: chạy Vitest cho component, route, service và tiện ích.
+- `build`: tạo bản build production.
+- `start`: chạy bản build đã tạo.
+- `format:check`: kiểm tra định dạng Prettier.
 
-To learn more about Next.js, take a look at the following resources:
+## Cấu hình API
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Lớp `services/` dùng `NEXT_PUBLIC_API_URL` (mặc định `http://localhost:8080`) để gọi API. Tạo
+`.env.local` từ [`.env.example`](.env.example) khi cần thay đổi endpoint:
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+```env
+NEXT_PUBLIC_API_URL=http://localhost:8080
+```
 
-## Deploy on Vercel
+Frontend chỉ lưu phiên đăng nhập cần thiết để gửi Bearer token và điều hướng giao diện; backend vẫn
+là nơi xác thực, phân quyền và kiểm tra toàn bộ quy tắc nghiệp vụ. Không đặt secret hoặc business
+rule nhạy cảm trong frontend.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Kiểm thử và bàn giao
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Trước khi bàn giao thay đổi frontend, chạy tối thiểu:
+
+```powershell
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm build
+```
+
+Mỗi màn hình cần có trạng thái tải, rỗng và lỗi; thông báo validation hiển thị cạnh đúng input bằng
+tiếng Việt có dấu. Lượt chạy ngày **12/09/2026** đạt **402 test pass** và production build thành
+công. Test case API và ma trận truy vết dùng dữ liệu demo giả nằm trong
+[`docs/kiem-thu/`](../../docs/kiem-thu/README.md).

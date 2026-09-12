@@ -1,7 +1,7 @@
 package com.tnt.hire_vn.application.integration;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.hamcrest.Matchers.startsWith;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -502,7 +502,8 @@ class ApplicationApiIntegrationTest extends AbstractPostgresIntegrationTest {
         byte[] expectedContent = "%PDF-1.4 test resume".getBytes(StandardCharsets.UTF_8);
         User hr = createUser("hr.resume-view@example.com", UserRole.HR);
         Job job = createJob(hr, "Backend Developer", JobStatus.OPEN);
-        User candidate = createCandidate("candidate.resume-view@example.com", "Candidate Resume View");
+        User candidate =
+                createCandidate("candidate.resume-view@example.com", "Candidate Resume View");
         Resume resume = createResume(candidate, "candidate-resume.pdf");
         Application application = createApplication(candidate, job, resume);
 
@@ -537,7 +538,8 @@ class ApplicationApiIntegrationTest extends AbstractPostgresIntegrationTest {
         User owner = createUser("hr.resume-owner@example.com", UserRole.HR);
         User anotherHr = createUser("hr.resume-other@example.com", UserRole.HR);
         Job job = createJob(owner, "Private Job", JobStatus.OPEN);
-        User candidate = createCandidate("candidate.resume-private@example.com", "Candidate Private");
+        User candidate =
+                createCandidate("candidate.resume-private@example.com", "Candidate Private");
         Application application =
                 createApplication(candidate, job, createResume(candidate, "private-resume.pdf"));
 
@@ -561,9 +563,11 @@ class ApplicationApiIntegrationTest extends AbstractPostgresIntegrationTest {
         // Arrange
         User hr = createUser("hr.resume-role@example.com", UserRole.HR);
         Job job = createJob(hr, "Backend Developer", JobStatus.OPEN);
-        User candidate = createCandidate("candidate.resume-role@example.com", "Candidate Resume Role");
+        User candidate =
+                createCandidate("candidate.resume-role@example.com", "Candidate Resume Role");
         Application application =
-                createApplication(candidate, job, createResume(candidate, "candidate-role-resume.pdf"));
+                createApplication(
+                        candidate, job, createResume(candidate, "candidate-role-resume.pdf"));
 
         // Act + Assert
         mockMvc.perform(

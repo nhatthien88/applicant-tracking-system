@@ -12,8 +12,8 @@ import com.tnt.hire_vn.common.exception.ResourceNotFoundException;
 import com.tnt.hire_vn.job.entity.Job;
 import com.tnt.hire_vn.job.enums.JobStatus;
 import com.tnt.hire_vn.job.repository.JobRepository;
-import com.tnt.hire_vn.resume.entity.Resume;
 import com.tnt.hire_vn.resume.dto.response.ResumeFileDownload;
+import com.tnt.hire_vn.resume.entity.Resume;
 import com.tnt.hire_vn.resume.repository.ParsedResumeRepository;
 import com.tnt.hire_vn.resume.repository.ResumeRepository;
 import com.tnt.hire_vn.storage.StorageService;
@@ -194,7 +194,8 @@ public class ApplicationService {
 
         // BR-07 and SE-06: Never expose an object-storage key or file to another HR's job.
         InputStream content = storageService.download(resume.getFilePath());
-        auditLogService.recordResumeView(application.getJob().getHr(), resume.getId(), applicationId, jobId);
+        auditLogService.recordResumeView(
+                application.getJob().getHr(), resume.getId(), applicationId, jobId);
 
         return new ResumeFileDownload(content, resume.getFileName(), resume.getFileSize());
     }

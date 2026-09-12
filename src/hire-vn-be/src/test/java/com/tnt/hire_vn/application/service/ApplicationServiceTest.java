@@ -554,7 +554,8 @@ public class ApplicationServiceTest {
     }
 
     @Test
-    void getResumeFileForHr_withOwnedApplication_shouldOpenStoredFileAndWriteAudit() throws Exception {
+    void getResumeFileForHr_withOwnedApplication_shouldOpenStoredFileAndWriteAudit()
+            throws Exception {
         // Arrange
         Long hrId = 2L;
         Long candidateId = 3L;

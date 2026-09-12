@@ -16,10 +16,10 @@ import com.tnt.hire_vn.security.userdetails.CustomUserDetails;
 import jakarta.validation.Valid;
 import java.nio.charset.StandardCharsets;
 import lombok.RequiredArgsConstructor;
+import org.springframework.core.io.InputStreamResource;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
-import org.springframework.core.io.InputStreamResource;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -59,7 +59,7 @@ public class ApplicationHrController {
             @PathVariable Long applicationId) {
         return ResponseEntity.ok(
                 applicationService.getApplicationDetail(
-                                currentUser.getUserId(), jobId, applicationId));
+                        currentUser.getUserId(), jobId, applicationId));
     }
 
     @GetMapping(value = "{applicationId}/resume", produces = MediaType.APPLICATION_PDF_VALUE)
@@ -68,9 +68,12 @@ public class ApplicationHrController {
             @PathVariable Long jobId,
             @PathVariable Long applicationId) {
         ResumeFileDownload resume =
-                applicationService.getResumeFileForHr(currentUser.getUserId(), jobId, applicationId);
+                applicationService.getResumeFileForHr(
+                        currentUser.getUserId(), jobId, applicationId);
         ContentDisposition contentDisposition =
-                ContentDisposition.inline().filename(resume.fileName(), StandardCharsets.UTF_8).build();
+                ContentDisposition.inline()
+                        .filename(resume.fileName(), StandardCharsets.UTF_8)
+                        .build();
 
         return ResponseEntity.ok()
                 .contentType(MediaType.APPLICATION_PDF)

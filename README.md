@@ -1,192 +1,153 @@
-# Hire VN - Applicant Tracking System With Resume Parsing
+# Hire VN — Hệ thống quản lý tuyển dụng và trích xuất CV
 
-## Overview
+## Giới thiệu
 
-Hire VN is an Applicant Tracking System (ATS) for managing recruitment workflows. The system is designed to support job posting, candidate accounts, resume upload, resume parsing, and future JD matching/ranking features.
+Hire VN là hệ thống quản lý tuyển dụng (ATS) hỗ trợ quản lý tin tuyển dụng, tài khoản ứng viên,
+tải CV PDF, trích xuất và HR duyệt dữ liệu bằng AI, cùng chức năng đối sánh/xếp hạng CV theo JD.
 
-The main goal is to reduce manual screening work by extracting structured information from resumes and helping recruiters compare candidates against job descriptions.
+Mục tiêu là giảm công việc sàng lọc thủ công bằng cách trích xuất thông tin có cấu trúc từ CV và
+hỗ trợ nhà tuyển dụng so sánh ứng viên với yêu cầu công việc. Luồng MVP chính là: Admin tạo HR,
+HR tạo tin, ứng viên tải CV và nộp đơn, HR duyệt dữ liệu CV rồi xem kết quả đối sánh/xếp hạng.
 
-## Tech Stack
+## Công nghệ sử dụng
 
 - Frontend: Next.js, React, TypeScript
 - Backend: Spring Boot, Spring Security, JPA/Hibernate
-- Database: PostgreSQL
-- Database migration: Flyway
-- File storage: Cloudflare R2 compatible S3 storage
-- Development environment: Docker, Docker Compose
-- Formatting: EditorConfig, Spotless Maven Plugin
+- Cơ sở dữ liệu: PostgreSQL với pgvector
+- Migration: Flyway
+- Lưu tệp: Cloudflare R2 tương thích S3
+- Môi trường phát triển: Docker, Docker Compose
+- Chất lượng mã: EditorConfig, Spotless, Checkstyle
 
-## Project Structure
+## Cấu trúc dự án
 
 ```text
-docs/                  Project documents and weekly reports
-src/hire-vn-be/        Spring Boot backend
-src/hire-vn-fe/        Next.js frontend
-docker-compose.dev.yml Development Docker Compose file
-.env.example           Root environment example for Docker services
+docs/                  Tài liệu kỹ thuật, kiểm thử và báo cáo tuần
+src/hire-vn-be/        Backend Spring Boot
+src/hire-vn-fe/        Frontend Next.js
+docker-compose.dev.yml Docker Compose cho môi trường phát triển
+.env.example           Mẫu biến môi trường cho Docker
 ```
 
-## Requirements
+## Yêu cầu môi trường
 
 - JDK 21
-- Maven 3.9+
+- Maven 3.9 trở lên
 - Docker Desktop
-- Node.js 20+
+- Node.js 20 trở lên
+- pnpm (khi chạy frontend cục bộ)
 
-## Environment Setup
+## Chạy bằng Docker
 
-Create the root environment file from the example:
+Từ thư mục gốc, sao chép cấu hình mẫu, cập nhật `.env` rồi khởi động toàn bộ dịch vụ:
 
-```bash
-cp .env.example .env
+```powershell
+Copy-Item .env.example .env
+docker compose -f docker-compose.dev.yml up -d --build
+docker compose -f docker-compose.dev.yml ps
 ```
 
-Open the root .env file and update these values if needed:
+Mở các địa chỉ sau:
 
-```bash
+```text
+Frontend:            http://localhost:3000
+Backend API:         http://localhost:8080
+Swagger UI:          http://localhost:8080/swagger
+OpenAPI JSON:        http://localhost:8080/v3/api-docs
+Kiểm tra sức khỏe:   http://localhost:8080/actuator/health
+PostgreSQL:          localhost:5433
+```
+
+Dừng môi trường phát triển:
+
+```powershell
+docker compose -f docker-compose.dev.yml down
+```
+
+Không đưa password, API key, JWT, CV thật, email hoặc số điện thoại thật vào `.env`, request
+mẫu, ảnh chụp, seed hay commit. Chỉ dùng dữ liệu demo giả.
+
+## Cấu hình môi trường và dữ liệu demo
+
+Mở `.env` được tạo từ mẫu và thay các giá trị phù hợp với máy cục bộ. Những biến chính gồm:
+
+```env
 POSTGRES_PORT=5433
 POSTGRES_DB=hire_vn
 POSTGRES_USER=hire_vn
 POSTGRES_PASSWORD=change_me
-,...
-```
-
-**Note**: Start Docker Desktop before running Docker Compose.
-
-## Run The Project With Docker
-
-Start all development services:
-
-```bash
-docker compose -f docker-compose.dev.yml up -d
-```
-
-Check the container status:
-
-```bash
-docker compose -f docker-compose.dev.yml ps
-```
-
-The services are available at:
-
-```bash
-Frontend: http://localhost:3000
-Backend API: http://localhost:8080
-Swagger UI: http://localhost:8080/swagger
-OpenAPI JSON: http://localhost:8080/v3/api-docs
-Backend health check: http://localhost:8080/actuator/health
-PostgreSQL host port: 5433
-```
-
-To stop the development environment:
-
-```bash
-docker compose -f docker-compose.dev.yml down
-```
-
-To rebuild the containers after changing dependencies or Docker configuration:
-
-```bash
-docker compose -f docker-compose.dev.yml up -d --build
-```
-
-## Default Admin Account
-
-The application can automatically create an administrator account during startup.
-
-Configure the account in the root `.env` file:
-
-```env
+DB_URL=jdbc:postgresql://postgres:5432/hire_vn
+DB_USERNAME=hire_vn
+DB_PASSWORD=change_me
+JWT_SECRET=<base64-cua-it-nhat-32-byte-ngau-nhien>
 ADMIN_BOOTSTRAP_ENABLED=true
-ADMIN_EMAIL=admin@example.com
-ADMIN_PASSWORD=change_me
+ADMIN_EMAIL=admin.demo@example.test
+ADMIN_PASSWORD=Password123!
+DEMO_ACCOUNTS_BOOTSTRAP_ENABLED=true
+DEMO_HR_EMAIL=hr.demo@example.test
+DEMO_HR_PASSWORD=<local-demo-password>
+DEMO_HR_FULL_NAME=Demo HR
+DEMO_CANDIDATE_EMAIL=candidate.demo@example.test
+DEMO_CANDIDATE_PASSWORD=<local-demo-password>
+DEMO_CANDIDATE_FULL_NAME=Demo Candidate
 ```
 
-## Run Locally (Without Docker)
+## Chạy cục bộ không dùng container ứng dụng
 
-Use this option when actively developing the backend or frontend and you need
-faster hot-reload than rebuilding Docker containers.
+Dùng cách này khi cần hot-reload frontend/backend. Chỉ chạy PostgreSQL qua Docker; không chạy
+đồng thời container backend/frontend để tránh trùng cổng `8080` và `3000`.
 
-**Note**: Only run PostgreSQL through Docker in this mode. Do not start the
-backend/frontend containers at the same time, or you will get port conflicts
-on `8080` and `3000`.
-
-```bash
+```powershell
 docker compose -f docker-compose.dev.yml up -d postgres
 ```
 
 ### Backend
 
-Go to the backend directory:
-
-```bash
-cd src/hire-vn-be
+```powershell
+Set-Location src/hire-vn-be
+mvn spring-boot:run
 ```
 
-Run the backend:
-
-```bash
-./mvnw spring-boot:run
-```
-
-On Windows:
-
-```bash
-mvnw.cmd spring-boot:run
-```
-
-The backend runs at:
-
-```text
-http://localhost:8080
-```
-
-Run backend tests:
-
-```bash
-./mvnw test
-```
-
-Check code formatting:
-
-```bash
-./mvnw spotless:check
-```
-
-Apply code formatting:
-
-```bash
-./mvnw spotless:apply
-```
+Backend chạy tại `http://localhost:8080`. Hướng dẫn chi tiết về cấu hình Gemini, matching,
+migration, production profile, kiểm thử và chất lượng mã nằm trong
+[README backend](src/hire-vn-be/README.md).
 
 ### Frontend
 
-Go to the frontend directory:
-
-```bash
-cd src/hire-vn-fe
-```
-
-Install dependencies:
-
-```bash
+```powershell
+Set-Location src/hire-vn-fe
 pnpm install
-```
-
-Start the development server:
-
-```bash
 pnpm dev
 ```
 
-The frontend runs at:
-
-```text
-http://localhost:3000
-```
-
-The frontend uses the backend URL configured by:
+Frontend chạy tại `http://localhost:3000` và gọi backend qua biến:
 
 ```env
 NEXT_PUBLIC_API_URL=http://localhost:8080
 ```
+
+## Kiểm thử
+
+Chạy quality gate backend:
+
+```powershell
+Set-Location src/hire-vn-be
+mvn spotless:check test
+```
+
+Chạy quality gate frontend:
+
+```powershell
+Set-Location src/hire-vn-fe
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm build
+```
+
+Test case và ma trận truy vết nằm
+trong [`docs/kiem-thu/`](docs/kiem-thu/README.md).
+
+## Tài liệu bổ sung
+
+- [Tài liệu kiểm thử](docs/kiem-thu/README.md)

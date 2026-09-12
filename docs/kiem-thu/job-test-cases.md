@@ -2,10 +2,26 @@
 
 ## Phạm vi
 
-Chức năng HR tạo, sửa và thay đổi vòng đời tin tuyển dụng qua API `/api/v1/hr/jobs`.
+Chức năng công khai xem job `OPEN` qua `GET /api/v1/candidate/jobs` và
+`GET /api/v1/candidate/jobs/{jobId}`, cùng các nghiệp vụ HR tạo, sửa và thay đổi vòng đời
+tin tuyển dụng qua API `/api/v1/hr/jobs`.
 Vòng đời hợp lệ là `DRAFT → OPEN ↔ PAUSED → CLOSED`; `CLOSED` là trạng thái kết thúc.
 Kỹ thuật: phân vùng tương đương, kiểm thử chuyển trạng thái và optimistic locking. Bằng chứng Pass:
 Round 1, 2026-09-05.
+
+## TC-JOB-000 - Khách xem được job đang mở, nhưng không truy cập nghiệp vụ Candidate
+
+| Trường | Nội dung |
+| --- | --- |
+| Mã TC | TC-JOB-000 |
+| Chức năng / UC | UC - Khách tra cứu tin tuyển dụng |
+| Mục tiêu | Cho phép người chưa đăng nhập xem job `OPEN`, nhưng không làm lộ upload CV hoặc nộp đơn. |
+| Tiền điều kiện | Có một job `OPEN` trong hệ thống. Không gửi header `Authorization`. |
+| Dữ liệu đầu vào | `GET /api/v1/candidate/jobs`, `GET /api/v1/candidate/jobs/{openJobId}`, `GET /api/v1/candidate/resumes`, `POST /api/v1/candidate/jobs/{openJobId}/applications`. |
+| Các bước | 1. Gọi hai API đọc job. 2. Gọi API CV và API nộp đơn không token. |
+| Kết quả mong đợi | Hai API đọc trả `200`; API CV và nộp đơn trả `401 UNAUTHENTICATED`. |
+| Kết quả thực tế | Đạt qua `JobApiIntegrationTest.getAllOpenJobs_withoutAuthentication_shouldReturnOnlyOpenJobs`, `getJobDetail_withOpenJobWithoutAuthentication_shouldReturnJob` và `candidateOwnedEndpoints_withoutAuthentication_shouldRemainUnauthorized`. |
+| Trạng thái | Pass — Round 2, 2026-09-07. |
 
 ## TC-JOB-001 - HR tạo tin tuyển dụng thành công
 
@@ -104,3 +120,15 @@ Round 1, 2026-09-05.
 | Kết quả mong đợi | HTTP `409`; nội dung trong database không đổi và client phải tải lại job. |
 | Kết quả thực tế | Đạt qua `JobApiIntegrationTest.updateJob_withStaleVersion_shouldReturnConflict`. |
 | Trạng thái | Pass — Round 1, 2026-09-05. |
+
+## TC-JOB-008 - Hai cập nhật đồng thời dùng cùng version
+
+| Trường | Nội dung |
+| --- | --- |
+| Mã TC | TC-JOB-008 |
+| Chức năng / UC | UC HR sửa job đồng thời; optimistic locking |
+| Mục tiêu | Không mất dữ liệu khi hai request cùng gửi version của cùng một Job. |
+| Dữ liệu đầu vào | Hai `PUT /api/v1/hr/jobs/{J}` đồng thời, cùng `version=0`, nhưng title khác nhau. |
+| Kết quả mong đợi | Chính xác một request `200`, request còn lại `409`; version cuối là `1` và title là của request thành công. |
+| Kết quả thực tế | `JobApiIntegrationTest.updateJob_withConcurrentRequestsUsingSameVersion_shouldAllowOnlyOneWrite` pass. |
+| Trạng thái | Pass — Round 2, 2026-09-06. |

@@ -104,7 +104,8 @@ public class AuditLogService {
      */
     @Transactional
     public void recordResumeView(User actor, Long resumeId, Long applicationId, Long jobId) {
-        ObjectNode metadata = JSON.objectNode().put("applicationId", applicationId).put("jobId", jobId);
+        ObjectNode metadata =
+                JSON.objectNode().put("applicationId", applicationId).put("jobId", jobId);
 
         auditLogRepository.save(
                 AuditLog.builder()

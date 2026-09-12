@@ -1,6 +1,6 @@
 # Test case — Quyết định trạng thái application
 
-Alias lịch sử: `AS-01..07`. Mã chuẩn hiện hành: `TC-APP-007..010`. Kỹ thuật: bảng quyết định
+Alias lịch sử: `AS-01..07`. Mã chuẩn hiện hành: `TC-APP-007..012`. Kỹ thuật: bảng quyết định
 `role × ownership × reviewStatus × requestedStatus`. Bằng chứng Pass: Round 1, 2026-09-05.
 ## TC-APP-007 — HR sở hữu job đổi trạng thái khi CV đã review
 
@@ -71,3 +71,15 @@ Alias lịch sử: `AS-01..07`. Mã chuẩn hiện hành: `TC-APP-007..010`. K�
 | Kết quả mong đợi | Trả response `ACCEPTED`; không lưu history hoặc audit mới.                                                |
 | Kết quả thực tế  | `ApplicationStatusServiceTest.updateStatusForHr_withUnchangedStatus_shouldNotWriteDuplicateHistory` pass. |
 | Trạng thái       | Pass — Round 1, 2026-09-05,                                                                     |
+
+## TC-APP-012 — Phân quyền xem status history
+
+| Trường | Nội dung |
+| --- | --- |
+| Mã TC | TC-APP-012 |
+| Chức năng / UC | HR/Admin xem lịch sử quyết định; SE-05, SE-06, BR-08 |
+| Mục tiêu | Chỉ HR sở hữu job hoặc Admin được đọc history; candidate và HR khác không được truy cập. |
+| Dữ liệu đầu vào | `GET /api/v1/hr/jobs/{J}/applications/{A}/status-history` với token HR khác/candidate; `GET /api/v1/admin/applications/{A}/status-history` với token Admin. |
+| Kết quả mong đợi | HR khác nhận `404`, candidate nhận `403`, Admin nhận trang history `200` mà không có PII contact. |
+| Kết quả thực tế | `ApplicationStatusApiIntegrationTest.getStatusHistory_shouldEnforceRoleAndJobOwnership` pass. |
+| Trạng thái | Pass — Round 2, 2026-09-06. |
