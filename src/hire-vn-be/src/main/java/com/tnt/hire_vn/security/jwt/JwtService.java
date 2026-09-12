@@ -4,6 +4,7 @@ import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.io.Decoders;
 import io.jsonwebtoken.security.Keys;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.Date;
 import javax.crypto.SecretKey;
@@ -14,9 +15,11 @@ import org.springframework.stereotype.Service;
 public class JwtService {
     private final JwtProperties jwtProperties;
     private final SecretKey secretKey;
+    private final Clock clock;
 
-    public JwtService(JwtProperties jwtProperties) {
+    public JwtService(JwtProperties jwtProperties, Clock clock) {
         this.jwtProperties = jwtProperties;
+        this.clock = clock;
 
         byte[] keyBytes = Decoders.BASE64.decode(jwtProperties.secret());
 
@@ -30,7 +33,7 @@ public class JwtService {
      * @return signed JWT access token
      */
     public String generateAccessToken(UserDetails userDetails) {
-        Instant issuedAt = Instant.now();
+        Instant issuedAt = clock.instant();
 
         Instant expiresAt = issuedAt.plusMillis(jwtProperties.tokenExpiration());
 
@@ -71,10 +74,15 @@ public class JwtService {
     private boolean isTokenExpired(String token) {
         Date expiration = extractAllClaims(token).getExpiration();
 
-        return expiration.before(new Date());
+        return expiration.before(Date.from(clock.instant()));
     }
 
     private Claims extractAllClaims(String token) {
-        return Jwts.parser().verifyWith(secretKey).build().parseSignedClaims(token).getPayload();
+        return Jwts.parser()
+                .clock(() -> Date.from(clock.instant()))
+                .verifyWith(secretKey)
+                .build()
+                .parseSignedClaims(token)
+                .getPayload();
     }
 }

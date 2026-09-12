@@ -53,10 +53,14 @@ public class AuthService {
 
             loginRateLimitService.reset(request.email());
 
-            UserDetails userDetails = (UserDetails) authentication.getPrincipal();
+            CustomUserDetails userDetails = (CustomUserDetails) authentication.getPrincipal();
             String accessToken = jwtService.generateAccessToken(userDetails);
 
-            return AuthResponse.of(accessToken, jwtProperties.tokenExpiration());
+            return AuthResponse.of(
+                    userDetails.getUserId(),
+                    userDetails.getRole(),
+                    accessToken,
+                    jwtProperties.tokenExpiration());
         } catch (AuthenticationException exception) {
             loginRateLimitService.recordFailure(request.email());
             throw exception;
@@ -95,6 +99,10 @@ public class AuthService {
 
         String accessToken = jwtService.generateAccessToken(userDetails);
 
-        return AuthResponse.of(accessToken, jwtProperties.tokenExpiration());
+        return AuthResponse.of(
+                savedUser.getId(),
+                savedUser.getRole(),
+                accessToken,
+                jwtProperties.tokenExpiration());
     }
 }

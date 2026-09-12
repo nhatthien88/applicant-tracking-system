@@ -13,6 +13,7 @@ import com.tnt.hire_vn.security.auth.dto.LoginRequest;
 import com.tnt.hire_vn.security.auth.dto.RegisterRequest;
 import com.tnt.hire_vn.security.jwt.JwtProperties;
 import com.tnt.hire_vn.security.jwt.JwtService;
+import com.tnt.hire_vn.security.userdetails.CustomUserDetails;
 import com.tnt.hire_vn.user.entity.User;
 import com.tnt.hire_vn.user.entity.UserProfile;
 import com.tnt.hire_vn.user.enums.UserRole;
@@ -95,6 +96,8 @@ class AuthServiceTest {
         assertEquals(CANDIDATE_EMAIL, userDetailsCaptor.getValue().getUsername());
 
         assertEquals(ACCESS_TOKEN, response.accessToken());
+        assertEquals(CANDIDATE_ID, response.userId());
+        assertEquals(UserRole.CANDIDATE, response.role());
         assertEquals("Bearer", response.tokenType());
         assertEquals(TOKEN_EXPIRATION_MILLIS / 1_000, response.expiresIn());
 
@@ -131,7 +134,15 @@ class AuthServiceTest {
     void login_withValidCredentials_shouldAuthenticateAndReturnToken() {
         // Arrange
         LoginRequest request = new LoginRequest(CANDIDATE_EMAIL, RAW_PASSWORD);
-        UserDetails userDetails = org.mockito.Mockito.mock(UserDetails.class);
+        User user =
+                User.builder()
+                        .email(CANDIDATE_EMAIL)
+                        .passwordHash(ENCODED_PASSWORD)
+                        .role(UserRole.CANDIDATE)
+                        .isActive(true)
+                        .build();
+        user.setId(CANDIDATE_ID);
+        UserDetails userDetails = new CustomUserDetails(user);
         Authentication authentication = org.mockito.Mockito.mock(Authentication.class);
 
         when(authentication.getPrincipal()).thenReturn(userDetails);
@@ -157,6 +168,8 @@ class AuthServiceTest {
         verify(loginRateLimitService).checkAllowed(CANDIDATE_EMAIL);
         verify(loginRateLimitService).reset(CANDIDATE_EMAIL);
         assertEquals(ACCESS_TOKEN, response.accessToken());
+        assertEquals(CANDIDATE_ID, response.userId());
+        assertEquals(UserRole.CANDIDATE, response.role());
         assertEquals("Bearer", response.tokenType());
         assertEquals(TOKEN_EXPIRATION_MILLIS / 1_000, response.expiresIn());
     }

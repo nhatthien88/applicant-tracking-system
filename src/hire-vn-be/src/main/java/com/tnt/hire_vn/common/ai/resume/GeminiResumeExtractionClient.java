@@ -2,12 +2,16 @@ package com.tnt.hire_vn.common.ai.resume;
 
 import com.tnt.hire_vn.common.ai.gemini.config.GeminiProperties;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -37,6 +41,7 @@ public class GeminiResumeExtractionClient implements ResumeExtractionClient {
                 RestClient.builder()
                         .baseUrl(properties.baseUrl())
                         .defaultHeader("x-goog-api-key", properties.apiKey())
+                        .requestFactory(requestFactory(properties))
                         .build();
 
         this.model = properties.model();
@@ -72,7 +77,9 @@ public class GeminiResumeExtractionClient implements ResumeExtractionClient {
 
         } catch (RestClientException exception) {
             throw new ResumeExtractionException(
-                    "Gemini resume extraction request failed", exception);
+                    "Gemini resume extraction request failed",
+                    classifyFailure(exception),
+                    exception);
         }
 
         String outputText = extractOutputText(response);
@@ -109,8 +116,8 @@ public class GeminiResumeExtractionClient implements ResumeExtractionClient {
 
         } catch (JacksonException exception) {
             throw new ResumeExtractionException(
-                    "Gemini returned invalid resume extraction data: "
-                            + exception.getClass().getSimpleName(),
+                    "Gemini returned invalid resume extraction data",
+                    ResumeExtractionException.FailureType.MALFORMED_RESPONSE,
                     exception);
         }
     }
@@ -127,7 +134,7 @@ public class GeminiResumeExtractionClient implements ResumeExtractionClient {
         }
 
         for (JsonNode step : steps) {
-            if (!"model_output".equals(step.path("type").asText())) {
+            if (!"model_output".equals(step.path("type").asString())) {
                 continue;
             }
 
@@ -138,11 +145,11 @@ public class GeminiResumeExtractionClient implements ResumeExtractionClient {
             }
 
             for (JsonNode content : contents) {
-                if (!"text".equals(content.path("type").asText())) {
+                if (!"text".equals(content.path("type").asString())) {
                     continue;
                 }
 
-                String text = content.path("text").asText();
+                String text = content.path("text").asString();
 
                 if (!text.isBlank()) {
                     return text;
@@ -156,8 +163,8 @@ public class GeminiResumeExtractionClient implements ResumeExtractionClient {
     private String loadPromptTemplate() {
         ClassPathResource resource = new ClassPathResource(PROMPT_RESOURCE);
 
-        try {
-            return resource.getContentAsString(StandardCharsets.UTF_8);
+        try (InputStream inputStream = resource.getInputStream()) {
+            return new String(inputStream.readAllBytes(), StandardCharsets.UTF_8);
 
         } catch (IOException exception) {
             throw new IllegalStateException(
@@ -167,11 +174,33 @@ public class GeminiResumeExtractionClient implements ResumeExtractionClient {
 
     private void validateRawText(String rawText) {
         if (rawText == null || rawText.isBlank()) {
-            throw new ResumeExtractionException("Resume text must not be empty");
+            throw new ResumeExtractionException(
+                    "Resume text must not be empty",
+                    ResumeExtractionException.FailureType.INVALID_INPUT);
         }
 
         if (rawText.length() > maxInputChars) {
-            throw new ResumeExtractionException("Resume text exceeds the configured input limit");
+            throw new ResumeExtractionException(
+                    "Resume text exceeds the configured input limit",
+                    ResumeExtractionException.FailureType.INPUT_TOO_LARGE);
         }
+    }
+
+    private SimpleClientHttpRequestFactory requestFactory(GeminiProperties properties) {
+        SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
+        requestFactory.setConnectTimeout(Duration.ofMillis(properties.connectTimeoutMs()));
+        requestFactory.setReadTimeout(Duration.ofMillis(properties.readTimeoutMs()));
+        return requestFactory;
+    }
+
+    private ResumeExtractionException.FailureType classifyFailure(RestClientException exception) {
+        if (exception instanceof RestClientResponseException responseException
+                && responseException.getStatusCode().value() == 429) {
+            return ResumeExtractionException.FailureType.RATE_LIMITED;
+        }
+        if (exception.getCause() instanceof java.net.SocketTimeoutException) {
+            return ResumeExtractionException.FailureType.TIMEOUT;
+        }
+        return ResumeExtractionException.FailureType.PROVIDER_FAILURE;
     }
 }

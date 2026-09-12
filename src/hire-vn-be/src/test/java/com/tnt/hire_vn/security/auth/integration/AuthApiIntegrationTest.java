@@ -49,14 +49,18 @@ class AuthApiIntegrationTest extends AbstractPostgresIntegrationTest {
     void register_withValidRequest_shouldCreateCandidateAndProfile() throws Exception {
         String email = "candidate.register@example.com";
 
-        registerCandidate(email)
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.accessToken").isNotEmpty())
-                .andExpect(jsonPath("$.tokenType").value("Bearer"))
-                .andExpect(jsonPath("$.expiresIn").isNumber());
+        ResultActions registration =
+                registerCandidate(email)
+                        .andExpect(status().isCreated())
+                        .andExpect(jsonPath("$.accessToken").isNotEmpty())
+                        .andExpect(jsonPath("$.userId").isNumber())
+                        .andExpect(jsonPath("$.role").value("CANDIDATE"))
+                        .andExpect(jsonPath("$.tokenType").value("Bearer"))
+                        .andExpect(jsonPath("$.expiresIn").isNumber());
 
         User user = userRepository.findByEmail(email).orElseThrow();
 
+        registration.andExpect(jsonPath("$.userId").value(user.getId()));
         assertEquals(UserRole.CANDIDATE, user.getRole());
         assertTrue(user.isActive());
         assertTrue(passwordEncoder.matches(PASSWORD, user.getPasswordHash()));
@@ -75,8 +79,8 @@ class AuthApiIntegrationTest extends AbstractPostgresIntegrationTest {
         registerCandidate(email)
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.status").value(409))
-                .andExpect(jsonPath("$.error").value("Conflict"))
-                .andExpect(jsonPath("$.message").value("Email already exists: " + email))
+                .andExpect(jsonPath("$.error.code").value("CONFLICT"))
+                .andExpect(jsonPath("$.error.message").value("Email already exists: " + email))
                 .andExpect(jsonPath("$.path").value(REGISTER_PATH));
 
         assertEquals(1, userRepository.count());
@@ -93,8 +97,8 @@ class AuthApiIntegrationTest extends AbstractPostgresIntegrationTest {
                                 .content(jsonMapper.writeValueAsString(request)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400))
-                .andExpect(jsonPath("$.error").value("Bad Request"))
-                .andExpect(jsonPath("$.message").isNotEmpty())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.error.message").isNotEmpty())
                 .andExpect(jsonPath("$.path").value(REGISTER_PATH));
 
         assertEquals(0, userRepository.count());
@@ -107,9 +111,13 @@ class AuthApiIntegrationTest extends AbstractPostgresIntegrationTest {
 
         registerCandidate(email).andExpect(status().isCreated());
 
+        User user = userRepository.findByEmail(email).orElseThrow();
+
         login(email, PASSWORD)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.accessToken").isNotEmpty())
+                .andExpect(jsonPath("$.userId").value(user.getId()))
+                .andExpect(jsonPath("$.role").value("CANDIDATE"))
                 .andExpect(jsonPath("$.tokenType").value("Bearer"))
                 .andExpect(jsonPath("$.expiresIn").isNumber());
     }
@@ -123,8 +131,8 @@ class AuthApiIntegrationTest extends AbstractPostgresIntegrationTest {
         login(email, WRONG_PASSWORD)
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.status").value(401))
-                .andExpect(jsonPath("$.error").value("Unauthorized"))
-                .andExpect(jsonPath("$.message").value("Invalid email or password"))
+                .andExpect(jsonPath("$.error.code").value("AUTHENTICATION_FAILED"))
+                .andExpect(jsonPath("$.error.message").value("Invalid email or password"))
                 .andExpect(jsonPath("$.path").value(LOGIN_PATH));
     }
 
@@ -141,9 +149,9 @@ class AuthApiIntegrationTest extends AbstractPostgresIntegrationTest {
         login(email, WRONG_PASSWORD)
                 .andExpect(status().isTooManyRequests())
                 .andExpect(jsonPath("$.status").value(429))
-                .andExpect(jsonPath("$.error").value("Too Many Requests"))
+                .andExpect(jsonPath("$.error.code").value("RATE_LIMITED"))
                 .andExpect(
-                        jsonPath("$.message")
+                        jsonPath("$.error.message")
                                 .value("Too many failed login attempts. Try again in one minute."))
                 .andExpect(jsonPath("$.path").value(LOGIN_PATH));
     }

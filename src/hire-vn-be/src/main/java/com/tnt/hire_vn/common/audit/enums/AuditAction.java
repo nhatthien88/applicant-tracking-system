@@ -1,7 +1,11 @@
 package com.tnt.hire_vn.common.audit.enums;
 
 public enum AuditAction {
+    ADMIN_USERS_VIEWED,
+    STAFF_USER_CREATED,
+    RESUME_VIEWED,
     RESUME_SOFT_DELETED,
+    RESUME_PARSE_RETRY_REQUESTED,
     PARSED_RESUME_VIEWED,
     PARSED_RESUME_REVIEWED,
     JOB_APPLICATIONS_VIEWED,
