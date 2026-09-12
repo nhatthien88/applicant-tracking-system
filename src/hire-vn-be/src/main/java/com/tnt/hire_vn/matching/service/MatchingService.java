@@ -26,16 +26,17 @@ import com.tnt.hire_vn.resume.repository.ParsedResumeRepository;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @RequiredArgsConstructor
@@ -80,6 +81,7 @@ public class MatchingService {
      * @throws ConflictException when another HR action updated the configuration first
      * @throws ResourceNotFoundException when the HR does not own the job
      */
+    @Transactional
     public MatchingConfigResponse updateConfig(
             Long hrId, Long jobId, UpdateMatchingConfigRequest request) {
         Job job = getOwnedJob(hrId, jobId);
@@ -151,8 +153,24 @@ public class MatchingService {
     }
 
     /**
-     * Returns a pageable, score-descending ranking for one HR-owned job without exposing raw CV
-     * data in the result payload.
+     * Runs a previously authorized recalculation in the background worker.
+     *
+     * @param jobId job identifier stored in the persistent worker job
+     * @return count of reviewed applications and results calculated at the UTC timestamp
+     * @throws ResourceNotFoundException when the stored job no longer exists
+     */
+    @Transactional
+    public MatchingRecalculationResponse recalculateMatchesForWorker(Long jobId) {
+        Job job =
+                jobRepository
+                        .findById(jobId)
+                        .orElseThrow(() -> new ResourceNotFoundException("Job", jobId));
+        return recalculateMatches(job.getHr().getId(), jobId);
+    }
+
+    /**
+     * Returns a pageable, score-descending ranking for one HR-owned job. The payload includes the
+     * candidate display name but does not expose raw CV data.
      *
      * @param hrId authenticated HR user identifier
      * @param jobId job identifier in the HR route
@@ -162,15 +180,19 @@ public class MatchingService {
      */
     public Page<MatchResultResponse> getMatchResults(Long hrId, Long jobId, Pageable pageable) {
         Job job = getOwnedJob(hrId, jobId);
-        List<StoredMatchResult> storedResults = matchingDataRepository.findResultsByJobId(jobId);
-        List<MatchResultResponse> results = new ArrayList<>();
-        for (int index = 0; index < storedResults.size(); index++) {
-            results.add(toMatchResultResponse(index + 1, storedResults.get(index)));
-        }
-        int start = Math.toIntExact(Math.min(pageable.getOffset(), results.size()));
-        int end = Math.min(start + pageable.getPageSize(), results.size());
+        // BR-07: validate job ownership before loading candidate display names.
+        Page<StoredMatchResult> storedResults =
+                matchingDataRepository.findResultsByJobId(jobId, pageable);
+        List<MatchResultResponse> results =
+                IntStream.range(0, storedResults.getNumberOfElements())
+                        .mapToObj(
+                                index ->
+                                        toMatchResultResponse(
+                                                Math.toIntExact(pageable.getOffset() + index + 1),
+                                                storedResults.getContent().get(index)))
+                        .toList();
         auditLogService.recordMatchResultsView(job.getHr(), jobId);
-        return new PageImpl<>(results.subList(start, end), pageable, results.size());
+        return new PageImpl<>(results, pageable, storedResults.getTotalElements());
     }
 
     private MatchResult calculateApplication(
@@ -303,6 +325,7 @@ public class MatchingService {
                 rank,
                 result.applicationId(),
                 result.candidateId(),
+                result.candidateFullName(),
                 result.overallScore(),
                 result.skillsScore(),
                 result.experienceScore(),

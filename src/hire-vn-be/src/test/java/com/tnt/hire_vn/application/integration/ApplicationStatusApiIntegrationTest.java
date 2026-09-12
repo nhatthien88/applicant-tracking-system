@@ -47,6 +47,8 @@ class ApplicationStatusApiIntegrationTest extends AbstractPostgresIntegrationTes
             "/api/v1/hr/jobs/{jobId}/applications/{applicationId}/status-history";
     private static final String ADMIN_STATUS_PATH =
             "/api/v1/admin/applications/{applicationId}/status";
+    private static final String ADMIN_HISTORY_PATH =
+            "/api/v1/admin/applications/{applicationId}/status-history";
 
     @Autowired private MockMvc mockMvc;
     @Autowired private UserRepository userRepository;
@@ -83,11 +85,11 @@ class ApplicationStatusApiIntegrationTest extends AbstractPostgresIntegrationTes
                         get(HR_HISTORY_PATH, application.getJob().getId(), application.getId())
                                 .header(HttpHeaders.AUTHORIZATION, bearerTokenFor(hr)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(1))
-                .andExpect(jsonPath("$[0].fromStatus").value("PENDING"))
-                .andExpect(jsonPath("$[0].toStatus").value("ACCEPTED"))
-                .andExpect(jsonPath("$[0].changedByUserId").value(hr.getId()))
-                .andExpect(jsonPath("$[0].changedAt").isNotEmpty());
+                .andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.data[0].fromStatus").value("PENDING"))
+                .andExpect(jsonPath("$.data[0].toStatus").value("ACCEPTED"))
+                .andExpect(jsonPath("$.data[0].changedByUserId").value(hr.getId()))
+                .andExpect(jsonPath("$.data[0].changedAt").isNotEmpty());
 
         Application savedApplication =
                 applicationRepository.findById(application.getId()).orElseThrow();
@@ -116,7 +118,7 @@ class ApplicationStatusApiIntegrationTest extends AbstractPostgresIntegrationTes
                                 .content("{\"status\":\"REJECTED\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(
-                        jsonPath("$.message")
+                        jsonPath("$.error.message")
                                 .value("Parsed resume must be reviewed before changing status"));
 
         assertEquals(
@@ -186,6 +188,40 @@ class ApplicationStatusApiIntegrationTest extends AbstractPostgresIntegrationTes
         assertEquals(
                 admin.getId(),
                 applicationStatusHistoryRepository.findAll().getFirst().getChangedBy().getId());
+    }
+
+    @Test
+    void getStatusHistory_shouldEnforceRoleAndJobOwnership() throws Exception {
+        User ownerHr = createUser("hr.history-owner@example.com", UserRole.HR);
+        User anotherHr = createUser("hr.history-other@example.com", UserRole.HR);
+        User candidate = createUser("candidate.history@example.com", UserRole.CANDIDATE);
+        User admin = createUser("admin.history@example.com", UserRole.ADMIN);
+        Application application = createApplication(ownerHr, candidate);
+        createParsedResume(application.getResume(), ReviewStatus.REVIEWED);
+
+        mockMvc.perform(
+                        patch(HR_STATUS_PATH, application.getJob().getId(), application.getId())
+                                .header(HttpHeaders.AUTHORIZATION, bearerTokenFor(ownerHr))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"status\":\"ACCEPTED\"}"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(
+                        get(HR_HISTORY_PATH, application.getJob().getId(), application.getId())
+                                .header(HttpHeaders.AUTHORIZATION, bearerTokenFor(anotherHr)))
+                .andExpect(status().isNotFound());
+
+        mockMvc.perform(
+                        get(HR_HISTORY_PATH, application.getJob().getId(), application.getId())
+                                .header(HttpHeaders.AUTHORIZATION, bearerTokenFor(candidate)))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(
+                        get(ADMIN_HISTORY_PATH, application.getId())
+                                .header(HttpHeaders.AUTHORIZATION, bearerTokenFor(admin)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.data[0].toStatus").value("ACCEPTED"));
     }
 
     private User createUser(String email, UserRole role) {

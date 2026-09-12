@@ -44,6 +44,7 @@ public abstract class AbstractPostgresIntegrationTest {
         registry.add("DB_PASSWORD", POSTGRES::getPassword);
 
         registry.add("JWT_SECRET", () -> "MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=");
+        registry.add("CORS_ALLOWED_ORIGINS", () -> "http://localhost:3000");
 
         registry.add("STORAGE_BUCKET", () -> "hire-vn-test");
         registry.add("STORAGE_ENDPOINT", () -> "http://localhost:9000");

@@ -23,11 +23,14 @@ import com.tnt.hire_vn.resume.enums.ParsingStatus;
 import com.tnt.hire_vn.resume.enums.ReviewStatus;
 import com.tnt.hire_vn.resume.repository.ParsedResumeRepository;
 import com.tnt.hire_vn.resume.repository.ResumeRepository;
+import com.tnt.hire_vn.storage.StorageService;
 import com.tnt.hire_vn.user.entity.User;
 import com.tnt.hire_vn.user.entity.UserProfile;
 import com.tnt.hire_vn.user.enums.UserRole;
 import com.tnt.hire_vn.user.repository.UserProfileRepository;
 import com.tnt.hire_vn.user.repository.UserRepository;
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -51,6 +54,7 @@ public class ApplicationServiceTest {
     @Mock private JobRepository jobRepository;
     @Mock private ResumeRepository resumeRepository;
     @Mock private ParsedResumeRepository parsedResumeRepository;
+    @Mock private StorageService storageService;
     @Mock private AuditLogService auditLogService;
 
     @InjectMocks private ApplicationService applicationService;
@@ -547,5 +551,68 @@ public class ApplicationServiceTest {
         verify(userProfileRepository).findByUser_Id(candidateId);
         verify(parsedResumeRepository).findByResume_Id(resumeId);
         verify(auditLogService).recordApplicationView(hr, applicationId, jobId);
+    }
+
+    @Test
+    void getResumeFileForHr_withOwnedApplication_shouldOpenStoredFileAndWriteAudit() throws Exception {
+        // Arrange
+        Long hrId = 2L;
+        Long candidateId = 3L;
+        Long jobId = 10L;
+        Long resumeId = 100L;
+        Long applicationId = 1000L;
+        byte[] expectedContent = "%PDF-1.4 demo resume".getBytes(StandardCharsets.UTF_8);
+
+        User hr =
+                User.builder()
+                        .email("hr@example.com")
+                        .passwordHash("hashed-password")
+                        .role(UserRole.HR)
+                        .isActive(true)
+                        .build();
+        hr.setId(hrId);
+
+        User candidate = createCandidate(candidateId, true);
+        Job job = createJob(jobId, JobStatus.OPEN);
+        job.setHr(hr);
+        Resume resume = createResume(resumeId, candidate);
+        Application application =
+                Application.builder().candidate(candidate).job(job).resume(resume).build();
+        application.setId(applicationId);
+
+        when(applicationRepository.findByIdAndJob_IdAndJob_Hr_Id(applicationId, jobId, hrId))
+                .thenReturn(Optional.of(application));
+        when(storageService.download(resume.getFilePath()))
+                .thenReturn(new ByteArrayInputStream(expectedContent));
+
+        // Act
+        var file = applicationService.getResumeFileForHr(hrId, jobId, applicationId);
+
+        // Assert
+        assertEquals("resume.pdf", file.fileName());
+        assertEquals(1024L, file.fileSize());
+        assertArrayEquals(expectedContent, file.content().readAllBytes());
+        verify(storageService).download(resume.getFilePath());
+        verify(auditLogService).recordResumeView(hr, resumeId, applicationId, jobId);
+    }
+
+    @Test
+    void getResumeFileForHr_withApplicationOutsideHrJob_shouldNotOpenStoredFile() {
+        // Arrange
+        Long hrId = 2L;
+        Long jobId = 10L;
+        Long applicationId = 1000L;
+        when(applicationRepository.findByIdAndJob_IdAndJob_Hr_Id(applicationId, jobId, hrId))
+                .thenReturn(Optional.empty());
+
+        // Act
+        ResourceNotFoundException exception =
+                assertThrows(
+                        ResourceNotFoundException.class,
+                        () -> applicationService.getResumeFileForHr(hrId, jobId, applicationId));
+
+        // Assert
+        assertEquals("Application not found with id: 1000", exception.getMessage());
+        verifyNoInteractions(storageService, auditLogService);
     }
 }

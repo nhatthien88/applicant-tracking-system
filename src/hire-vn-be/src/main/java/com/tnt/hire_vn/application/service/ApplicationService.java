@@ -13,13 +13,16 @@ import com.tnt.hire_vn.job.entity.Job;
 import com.tnt.hire_vn.job.enums.JobStatus;
 import com.tnt.hire_vn.job.repository.JobRepository;
 import com.tnt.hire_vn.resume.entity.Resume;
+import com.tnt.hire_vn.resume.dto.response.ResumeFileDownload;
 import com.tnt.hire_vn.resume.repository.ParsedResumeRepository;
 import com.tnt.hire_vn.resume.repository.ResumeRepository;
+import com.tnt.hire_vn.storage.StorageService;
 import com.tnt.hire_vn.user.entity.User;
 import com.tnt.hire_vn.user.entity.UserProfile;
 import com.tnt.hire_vn.user.enums.UserRole;
 import com.tnt.hire_vn.user.repository.UserProfileRepository;
 import com.tnt.hire_vn.user.repository.UserRepository;
+import java.io.InputStream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -35,6 +38,7 @@ public class ApplicationService {
     private final JobRepository jobRepository;
     private final ResumeRepository resumeRepository;
     private final ParsedResumeRepository parsedResumeRepository;
+    private final StorageService storageService;
     private final AuditLogService auditLogService;
 
     /**
@@ -167,15 +171,32 @@ public class ApplicationService {
     @Transactional
     public ApplicationDetailResponse getApplicationDetail(
             Long hrId, Long jobId, Long applicationId) {
-        Application application =
-                applicationRepository
-                        .findByIdAndJob_IdAndJob_Hr_Id(applicationId, jobId, hrId)
-                        .orElseThrow(
-                                () -> new ResourceNotFoundException("Application", applicationId));
+        Application application = findApplicationForHr(hrId, jobId, applicationId);
 
         // BR-07: HR access to one candidate record must be traceable without storing PII in audit.
         auditLogService.recordApplicationView(application.getJob().getHr(), applicationId, jobId);
         return toApplicationDetailResponse(application);
+    }
+
+    /**
+     * Opens the original PDF attached to an application for the HR user who owns its job.
+     *
+     * @param hrId authenticated HR user id
+     * @param jobId job that scopes access to the application
+     * @param applicationId application whose resume is requested
+     * @return resume content stream and safe response metadata; caller must close the stream
+     * @throws ResourceNotFoundException when the application is not part of the HR user's job
+     */
+    @Transactional
+    public ResumeFileDownload getResumeFileForHr(Long hrId, Long jobId, Long applicationId) {
+        Application application = findApplicationForHr(hrId, jobId, applicationId);
+        Resume resume = application.getResume();
+
+        // BR-07 and SE-06: Never expose an object-storage key or file to another HR's job.
+        InputStream content = storageService.download(resume.getFilePath());
+        auditLogService.recordResumeView(application.getJob().getHr(), resume.getId(), applicationId, jobId);
+
+        return new ResumeFileDownload(content, resume.getFileName(), resume.getFileSize());
     }
 
     /**
@@ -207,5 +228,11 @@ public class ApplicationService {
                         .orElseThrow(
                                 () -> new ResourceNotFoundException("Application", applicationId));
         return toApplicationDetailResponse(application);
+    }
+
+    private Application findApplicationForHr(Long hrId, Long jobId, Long applicationId) {
+        return applicationRepository
+                .findByIdAndJob_IdAndJob_Hr_Id(applicationId, jobId, hrId)
+                .orElseThrow(() -> new ResourceNotFoundException("Application", applicationId));
     }
 }

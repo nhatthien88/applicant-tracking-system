@@ -1,8 +1,15 @@
 package com.tnt.hire_vn.application.integration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.hamcrest.Matchers.startsWith;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -22,12 +29,15 @@ import com.tnt.hire_vn.resume.enums.ParsingStatus;
 import com.tnt.hire_vn.resume.repository.ResumeRepository;
 import com.tnt.hire_vn.security.jwt.JwtService;
 import com.tnt.hire_vn.security.userdetails.CustomUserDetails;
+import com.tnt.hire_vn.storage.StorageService;
 import com.tnt.hire_vn.support.AbstractPostgresIntegrationTest;
 import com.tnt.hire_vn.user.entity.User;
 import com.tnt.hire_vn.user.entity.UserProfile;
 import com.tnt.hire_vn.user.enums.UserRole;
 import com.tnt.hire_vn.user.repository.UserProfileRepository;
 import com.tnt.hire_vn.user.repository.UserRepository;
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -35,6 +45,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import tools.jackson.databind.json.JsonMapper;
@@ -70,6 +81,8 @@ class ApplicationApiIntegrationTest extends AbstractPostgresIntegrationTest {
     @Autowired private PasswordEncoder passwordEncoder;
 
     @Autowired private JwtService jwtService;
+
+    @MockitoBean private StorageService storageService;
 
     @BeforeEach
     void cleanDatabase() {
@@ -129,8 +142,8 @@ class ApplicationApiIntegrationTest extends AbstractPostgresIntegrationTest {
         apply(candidate, job, resume.getId())
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400))
-                .andExpect(jsonPath("$.error").value("Bad Request"))
-                .andExpect(jsonPath("$.message").value("Job is not open for applications"));
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.error.message").value("Job is not open for applications"));
 
         assertEquals(0, applicationRepository.count());
     }
@@ -151,9 +164,9 @@ class ApplicationApiIntegrationTest extends AbstractPostgresIntegrationTest {
         apply(candidate, job, anotherCandidatesResume.getId())
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404))
-                .andExpect(jsonPath("$.error").value("Not Found"))
+                .andExpect(jsonPath("$.error.code").value("RESOURCE_NOT_FOUND"))
                 .andExpect(
-                        jsonPath("$.message")
+                        jsonPath("$.error.message")
                                 .value(
                                         "Resume not found with id: "
                                                 + anotherCandidatesResume.getId()));
@@ -177,9 +190,10 @@ class ApplicationApiIntegrationTest extends AbstractPostgresIntegrationTest {
         apply(candidate, job, resume.getId())
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.status").value(409))
-                .andExpect(jsonPath("$.error").value("Conflict"))
+                .andExpect(jsonPath("$.error.code").value("CONFLICT"))
                 .andExpect(
-                        jsonPath("$.message").value("Candidate has already applied to this job"));
+                        jsonPath("$.error.message")
+                                .value("Candidate has already applied to this job"));
 
         assertEquals(1, applicationRepository.count());
     }
@@ -196,8 +210,8 @@ class ApplicationApiIntegrationTest extends AbstractPostgresIntegrationTest {
         apply(candidate, job, null)
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400))
-                .andExpect(jsonPath("$.error").value("Bad Request"))
-                .andExpect(jsonPath("$.message").isNotEmpty())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.error.message").isNotEmpty())
                 .andExpect(
                         jsonPath("$.path")
                                 .value(CANDIDATE_JOBS_PATH + "/" + job.getId() + "/applications"));
@@ -274,7 +288,7 @@ class ApplicationApiIntegrationTest extends AbstractPostgresIntegrationTest {
                                 .header(HttpHeaders.AUTHORIZATION, bearerTokenFor(candidate)))
                 .andExpect(status().isNotFound())
                 .andExpect(
-                        jsonPath("$.message")
+                        jsonPath("$.error.message")
                                 .value(
                                         "Application not found with id: "
                                                 + anotherApplication.getId()));
@@ -355,8 +369,9 @@ class ApplicationApiIntegrationTest extends AbstractPostgresIntegrationTest {
                                 .header(HttpHeaders.AUTHORIZATION, bearerTokenFor(anotherHr)))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404))
-                .andExpect(jsonPath("$.error").value("Not Found"))
-                .andExpect(jsonPath("$.message").value("Job not found with id: " + job.getId()))
+                .andExpect(jsonPath("$.error.code").value("RESOURCE_NOT_FOUND"))
+                .andExpect(
+                        jsonPath("$.error.message").value("Job not found with id: " + job.getId()))
                 .andExpect(
                         jsonPath("$.path")
                                 .value("/api/v1/hr/jobs/" + job.getId() + "/applications"));
@@ -434,9 +449,9 @@ class ApplicationApiIntegrationTest extends AbstractPostgresIntegrationTest {
                                 .header(HttpHeaders.AUTHORIZATION, bearerTokenFor(anotherHr)))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404))
-                .andExpect(jsonPath("$.error").value("Not Found"))
+                .andExpect(jsonPath("$.error.code").value("RESOURCE_NOT_FOUND"))
                 .andExpect(
-                        jsonPath("$.message")
+                        jsonPath("$.error.message")
                                 .value("Application not found with id: " + application.getId()))
                 .andExpect(
                         jsonPath("$.path")
@@ -475,10 +490,92 @@ class ApplicationApiIntegrationTest extends AbstractPostgresIntegrationTest {
                                 .header(HttpHeaders.AUTHORIZATION, bearerTokenFor(hr)))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404))
-                .andExpect(jsonPath("$.error").value("Not Found"))
+                .andExpect(jsonPath("$.error.code").value("RESOURCE_NOT_FOUND"))
                 .andExpect(
-                        jsonPath("$.message")
+                        jsonPath("$.error.message")
                                 .value("Application not found with id: " + application.getId()));
+    }
+
+    @Test
+    void getApplicationResume_withOwnerHrToken_shouldStreamPdfAndWriteAudit() throws Exception {
+        // Arrange
+        byte[] expectedContent = "%PDF-1.4 test resume".getBytes(StandardCharsets.UTF_8);
+        User hr = createUser("hr.resume-view@example.com", UserRole.HR);
+        Job job = createJob(hr, "Backend Developer", JobStatus.OPEN);
+        User candidate = createCandidate("candidate.resume-view@example.com", "Candidate Resume View");
+        Resume resume = createResume(candidate, "candidate-resume.pdf");
+        Application application = createApplication(candidate, job, resume);
+
+        when(storageService.download(resume.getFilePath()))
+                .thenReturn(new ByteArrayInputStream(expectedContent));
+
+        // Act + Assert
+        mockMvc.perform(
+                        get(
+                                        HR_APPLICATIONS_PATH + "/{applicationId}/resume",
+                                        job.getId(),
+                                        application.getId())
+                                .header(HttpHeaders.AUTHORIZATION, bearerTokenFor(hr)))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType(MediaType.APPLICATION_PDF))
+                .andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION, startsWith("inline")))
+                .andExpect(content().bytes(expectedContent));
+
+        AuditLog auditLog = auditLogRepository.findAll().getFirst();
+        assertEquals(AuditAction.RESUME_VIEWED, auditLog.getAction());
+        assertEquals(AuditEntityType.RESUME, auditLog.getEntityType());
+        assertEquals(resume.getId(), auditLog.getEntityId());
+        assertEquals(application.getId(), auditLog.getMetadata().path("applicationId").asLong());
+        assertEquals(job.getId(), auditLog.getMetadata().path("jobId").asLong());
+        verify(storageService).download(resume.getFilePath());
+    }
+
+    @Test
+    void getApplicationResume_withAnotherHrToken_shouldReturnNotFoundWithoutStorageOrAudit()
+            throws Exception {
+        // Arrange
+        User owner = createUser("hr.resume-owner@example.com", UserRole.HR);
+        User anotherHr = createUser("hr.resume-other@example.com", UserRole.HR);
+        Job job = createJob(owner, "Private Job", JobStatus.OPEN);
+        User candidate = createCandidate("candidate.resume-private@example.com", "Candidate Private");
+        Application application =
+                createApplication(candidate, job, createResume(candidate, "private-resume.pdf"));
+
+        // Act + Assert
+        mockMvc.perform(
+                        get(
+                                        HR_APPLICATIONS_PATH + "/{applicationId}/resume",
+                                        job.getId(),
+                                        application.getId())
+                                .header(HttpHeaders.AUTHORIZATION, bearerTokenFor(anotherHr)))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("RESOURCE_NOT_FOUND"));
+
+        assertEquals(0, auditLogRepository.count());
+        verify(storageService, never()).download(anyString());
+    }
+
+    @Test
+    void getApplicationResume_withCandidateToken_shouldReturnForbiddenWithoutStorageOrAudit()
+            throws Exception {
+        // Arrange
+        User hr = createUser("hr.resume-role@example.com", UserRole.HR);
+        Job job = createJob(hr, "Backend Developer", JobStatus.OPEN);
+        User candidate = createCandidate("candidate.resume-role@example.com", "Candidate Resume Role");
+        Application application =
+                createApplication(candidate, job, createResume(candidate, "candidate-role-resume.pdf"));
+
+        // Act + Assert
+        mockMvc.perform(
+                        get(
+                                        HR_APPLICATIONS_PATH + "/{applicationId}/resume",
+                                        job.getId(),
+                                        application.getId())
+                                .header(HttpHeaders.AUTHORIZATION, bearerTokenFor(candidate)))
+                .andExpect(status().isForbidden());
+
+        assertEquals(0, auditLogRepository.count());
+        verify(storageService, never()).download(anyString());
     }
 
     // =========================================================

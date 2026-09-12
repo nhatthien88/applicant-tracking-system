@@ -11,10 +11,11 @@ import com.tnt.hire_vn.support.AbstractPostgresIntegrationTest;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Collections;
-import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 
 class MatchingDataRepositoryIntegrationTest extends AbstractPostgresIntegrationTest {
 
@@ -29,6 +30,10 @@ class MatchingDataRepositoryIntegrationTest extends AbstractPostgresIntegrationT
         cleanTestDatabase();
         Long hrId = insertUser("hr-matching@example.com", "HR");
         Long candidateId = insertUser("candidate-matching@example.com", "CANDIDATE");
+        jdbcTemplate.update(
+                "insert into user_profiles (user_id, full_name) values (?, ?)",
+                candidateId,
+                "Demo Candidate");
         jobId =
                 jdbcTemplate.queryForObject(
                         """
@@ -97,7 +102,8 @@ class MatchingDataRepositoryIntegrationTest extends AbstractPostgresIntegrationT
                         config.version(),
                         calculatedAt));
 
-        List<StoredMatchResult> results = matchingDataRepository.findResultsByJobId(jobId);
+        Page<StoredMatchResult> results =
+                matchingDataRepository.findResultsByJobId(jobId, PageRequest.of(0, 10));
 
         assertEquals(1.0, similarity, 0.0001);
         assertEquals(
@@ -109,9 +115,10 @@ class MatchingDataRepositoryIntegrationTest extends AbstractPostgresIntegrationT
                         .findParsedResumeEmbedding(parsedResumeId)
                         .orElseThrow()
                         .contentHash());
-        assertEquals(1, results.size());
-        assertEquals(applicationId, results.getFirst().applicationId());
-        assertEquals(MatchCategory.STRONG_MATCH, results.getFirst().matchCategory());
+        assertEquals(1, results.getTotalElements());
+        assertEquals(applicationId, results.getContent().getFirst().applicationId());
+        assertEquals("Demo Candidate", results.getContent().getFirst().candidateFullName());
+        assertEquals(MatchCategory.STRONG_MATCH, results.getContent().getFirst().matchCategory());
     }
 
     private Long insertUser(String email, String role) {

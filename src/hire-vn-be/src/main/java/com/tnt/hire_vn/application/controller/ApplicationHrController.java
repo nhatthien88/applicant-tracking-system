@@ -9,15 +9,20 @@ import com.tnt.hire_vn.application.service.ApplicationService;
 import com.tnt.hire_vn.application.service.ApplicationStatusService;
 import com.tnt.hire_vn.common.dto.PageResponse;
 import com.tnt.hire_vn.resume.dto.request.ReviewParsedResumeRequest;
+import com.tnt.hire_vn.resume.dto.response.ResumeFileDownload;
 import com.tnt.hire_vn.resume.dto.response.ResumeReviewResponse;
 import com.tnt.hire_vn.resume.service.ResumeReviewService;
 import com.tnt.hire_vn.security.userdetails.CustomUserDetails;
 import jakarta.validation.Valid;
-import java.util.List;
+import java.nio.charset.StandardCharsets;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
+import org.springframework.core.io.InputStreamResource;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -54,7 +59,24 @@ public class ApplicationHrController {
             @PathVariable Long applicationId) {
         return ResponseEntity.ok(
                 applicationService.getApplicationDetail(
-                        currentUser.getUserId(), jobId, applicationId));
+                                currentUser.getUserId(), jobId, applicationId));
+    }
+
+    @GetMapping(value = "{applicationId}/resume", produces = MediaType.APPLICATION_PDF_VALUE)
+    public ResponseEntity<InputStreamResource> getApplicationResume(
+            @AuthenticationPrincipal CustomUserDetails currentUser,
+            @PathVariable Long jobId,
+            @PathVariable Long applicationId) {
+        ResumeFileDownload resume =
+                applicationService.getResumeFileForHr(currentUser.getUserId(), jobId, applicationId);
+        ContentDisposition contentDisposition =
+                ContentDisposition.inline().filename(resume.fileName(), StandardCharsets.UTF_8).build();
+
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_PDF)
+                .contentLength(resume.fileSize())
+                .header(HttpHeaders.CONTENT_DISPOSITION, contentDisposition.toString())
+                .body(new InputStreamResource(resume.content()));
     }
 
     @PatchMapping("{applicationId}/status")
@@ -69,13 +91,17 @@ public class ApplicationHrController {
     }
 
     @GetMapping("{applicationId}/status-history")
-    public ResponseEntity<List<ApplicationStatusHistoryResponse>> getApplicationStatusHistory(
-            @AuthenticationPrincipal CustomUserDetails currentUser,
-            @PathVariable Long jobId,
-            @PathVariable Long applicationId) {
+    public ResponseEntity<PageResponse<ApplicationStatusHistoryResponse>>
+            getApplicationStatusHistory(
+                    @AuthenticationPrincipal CustomUserDetails currentUser,
+                    @PathVariable Long jobId,
+                    @PathVariable Long applicationId,
+                    @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.ASC)
+                            Pageable pageable) {
         return ResponseEntity.ok(
-                applicationStatusService.getHistoryForHr(
-                        currentUser.getUserId(), jobId, applicationId));
+                PageResponse.from(
+                        applicationStatusService.getHistoryForHr(
+                                currentUser.getUserId(), jobId, applicationId, pageable)));
     }
 
     @GetMapping("{applicationId}/parsed-resume")
