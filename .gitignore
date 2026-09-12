@@ -8,6 +8,7 @@ AGENTS.md
 SKILLS.md
 TIEN_DO_DU_AN.md
 QUY_DINH_DU_AN.md
+# spec.md
 agent/
 # Local project context PDFs
 BRD_DeTai09_TrichXuatCV.pdf
@@ -71,3 +72,6 @@ docker-compose.override.yml
 *.tmp
 *.temp
 ~$*
+
+# Database-model backup files
+*.mwb.bak
