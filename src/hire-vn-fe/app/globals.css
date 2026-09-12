@@ -1,40 +1,78 @@
 @import "tailwindcss";
 
 :root {
-  --background: #f7faf9;
-  --foreground: #111827;
-
-  --brand: #3137a3;
-  --brand-dark: #252a83;
-  --brand-soft: #eef0ff;
-
-  --accent: #0f766e;
-  --accent-soft: #dff7ef;
-
+  /* Nền và bề mặt giấy */
+  --background: #f7f6f2;
   --surface: #ffffff;
-  --surface-muted: #f2f6f4;
-  --border: #dfe5ee;
-  --muted: #667085;
+  --surface-muted: #efece6;
 
-  --dark: #111827;
-  --dark-muted: #9ca3af;
+  /* Chữ chính */
+  --text-heading: #1b1b1b;
+  --text-body: #3a3a3a;
+  --text-muted: #6b6b6b;
+
+  /* Màu nhấn duy nhất: đỏ gạch / mộc con dấu hành chính */
+  --accent: #b23a2f;
+  --accent-hover: #962f26;
+  --accent-subtle: #f7eceb;
+
+  /* Đường kẻ hairline */
+  --border: #e5e3dc;
+  --border-dark: #d4d1c7;
+
+  /* Màu trạng thái hệ thống */
+  --state-success: #3f6b4a;
+  --state-success-bg: #edf3ee;
+  --state-success-border: #d5e4d8;
+
+  --state-warning: #a8752e;
+  --state-warning-bg: #faf4eb;
+  --state-warning-border: #eedcc3;
+
+  --state-error: #8c2e24;
+  --state-error-bg: #f8eded;
+  --state-error-border: #efcbc8;
+
+  --state-neutral: #6b6b6b;
+  --state-neutral-bg: #f0eeea;
+  --state-neutral-border: #dfdcd5;
 }
 
 body {
   min-height: 100vh;
-  background:
-    linear-gradient(to right, rgba(17, 24, 39, 0.055) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(17, 24, 39, 0.055) 1px, transparent 1px),
-    var(--background);
-  background-size: 72px 72px;
-  color: var(--foreground);
-  font-family: var(--font-geist-sans), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background-color: var(--background);
+  color: var(--text-body);
+  font-family: var(--font-sans), "Segoe UI", Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
-::selection {
-  background: var(--brand);
-  color: white;
+/* Heading dùng font Serif cá tính */
+h1,
+h2,
+h3,
+h4,
+.font-serif {
+  font-family: var(--font-serif), Georgia, serif;
+  color: var(--text-heading);
 }
 
+::selection {
+  background: #eed7d5;
+  color: #1b1b1b;
+}
+
+/* Các lớp tiện ích khung hồ sơ */
+.dossier-border {
+  border: 1px solid var(--border);
+}
+
+.dossier-divider {
+  border-bottom: 1px solid var(--border);
+}
+
+.floating-surface {
+  box-shadow:
+    0 1px 3px rgba(27, 27, 27, 0.08),
+    0 1px 2px rgba(27, 27, 27, 0.05);
+}

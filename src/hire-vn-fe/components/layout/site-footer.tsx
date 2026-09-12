@@ -5,9 +5,9 @@ const footerColumns = [
     id: "product",
     title: "Sản phẩm",
     links: [
-      { id: "jobs", label: "Việc làm", href: "/candidate/jobs" },
+      { id: "jobs", label: "Việc làm", href: "/jobs" },
       { id: "employer", label: "Nhà tuyển dụng", href: "/hr/jobs" },
-      { id: "workflow", label: "Quy trình", href: "#workflow" },
+      { id: "workflow", label: "Quy trình", href: "/#workflow" },
     ],
   },
   {
@@ -22,44 +22,41 @@ const footerColumns = [
     id: "contact",
     title: "Liên hệ",
     links: [
-        { id: "facebook", label: "Facebook", href: "https://www.facebook.com/nhat.thien888" },
-        { id: "email", label: "Email", href: "mailto:thienday01012000@gmail.com" },
+      { id: "facebook", label: "Facebook", href: "https://www.facebook.com/nhat.thien888" },
+      { id: "email", label: "Email", href: "mailto:thienday01012000@gmail.com" },
     ],
   },
 ];
 
 export function SiteFooter() {
   return (
-    <footer className="mx-auto max-w-7xl px-6 py-12">
-      <div className="border-t border-[var(--border)] pt-10">
-        <div className="grid gap-10 lg:grid-cols-[1.2fr_1fr]">
+    <footer className="border-t border-[#E5E3DC] bg-[#FFFFFF] py-12">
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        <div className="grid gap-8 lg:grid-cols-[1.2fr_1fr]">
           <div>
-            <Link href="/" className="inline-flex items-center gap-3">
-              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--brand)] text-sm font-black text-white">
+            <Link href="/" className="inline-flex items-center gap-2">
+              <span className="flex h-6 w-6 items-center justify-center rounded-[2px] bg-[#B23A2F] text-xs font-bold text-white">
                 H
               </span>
-              <span className="text-lg font-black text-[var(--foreground)]">
-                HireVN
-              </span>
+              <span className="font-serif text-sm font-bold text-[#1B1B1B]">HireVN</span>
             </Link>
 
-            <p className="mt-4 max-w-md text-base leading-7 text-[var(--muted)]">
-              Hệ thống quản lý tuyển dụng ATS tích hợp trích xuất CV, hỗ trợ nhà tuyển dụng tiếp nhận và rà soát hồ sơ ứng viên.
+            <p className="mt-3 max-w-sm text-xs leading-relaxed text-[#6B6B6B]">
+              Hệ thống quản lý tuyển dụng ATS hỗ trợ bóc tách hồ sơ CV, rà soát dữ liệu và xếp hạng ứng viên minh bạch
+              theo quy chuẩn Việt Nam.
             </p>
           </div>
 
-          <div className="grid gap-8 sm:grid-cols-3">
+          <div className="grid grid-cols-2 gap-8 sm:grid-cols-3">
             {footerColumns.map((column) => (
               <div key={column.id}>
-                <h2 className="text-sm font-bold uppercase tracking-[0.18em] text-[var(--foreground)]">
-                  {column.title}
-                </h2>
-                <div className="mt-4 grid gap-3">
+                <h3 className="font-serif text-xs font-bold text-[#1B1B1B]">{column.title}</h3>
+                <div className="mt-3 grid gap-1.5">
                   {column.links.map((link) => (
                     <Link
                       key={link.id}
                       href={link.href}
-                      className="text-sm font-medium text-[var(--muted)] transition hover:text-[var(--brand)]"
+                      className="text-xs text-[#6B6B6B] transition hover:text-[#B23A2F] hover:underline"
                     >
                       {link.label}
                     </Link>
@@ -70,9 +67,9 @@ export function SiteFooter() {
           </div>
         </div>
 
-        <div className="mt-10 flex flex-col gap-3 border-t border-[var(--border)] pt-6 text-sm text-[var(--muted)] sm:flex-row sm:items-center sm:justify-between">
-          <p>2026 HireVN. Đồ án ngành hệ thống tuyển dụng.</p>
-          <p>Next.js · Spring Boot · PostgreSQL</p>
+        <div className="mt-10 flex flex-col gap-2 border-t border-[#E5E3DC] pt-6 text-xs text-[#6B6B6B] sm:flex-row sm:items-center sm:justify-between">
+          <p>© 2026 HireVN. Đồ án ngành hệ thống quản trị tuyển dụng ATS.</p>
+          <p>Next.js 16 · Spring Boot 4 · PostgreSQL</p>
         </div>
       </div>
     </footer>
