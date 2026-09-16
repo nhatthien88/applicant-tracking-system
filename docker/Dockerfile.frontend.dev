@@ -20,4 +20,5 @@ EXPOSE 3000
 ENV HOSTNAME="0.0.0.0"
 ENV PORT=3000
 
-CMD ["pnpm", "exec", "next", "dev", "--turbopack", "--hostname", "0.0.0.0"]
+
+CMD ["sh", "-c", "rm -rf /app/.next/* /app/.next/.[!.]* /app/.next/..?* 2>/dev/null; exec pnpm exec next dev --turbopack --hostname 0.0.0.0"]
