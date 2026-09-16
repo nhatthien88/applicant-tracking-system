@@ -9,6 +9,9 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -162,20 +165,37 @@ public class MatchingDataRepository {
                 Timestamp.from(result.calculatedAt()));
     }
 
-    public List<StoredMatchResult> findResultsByJobId(Long jobId) {
-        return jdbcTemplate.query(
-                """
-                select result.application_id, application.candidate_id, result.overall_score,
+    public Page<StoredMatchResult> findResultsByJobId(Long jobId, Pageable pageable) {
+        long total =
+                jdbcTemplate.queryForObject(
+                        """
+                        select count(*)
+                        from application_match_results result
+                        join applications application on application.id = result.application_id
+                        where application.job_id = ?
+                        """,
+                        Long.class,
+                        jobId);
+        List<StoredMatchResult> results =
+                jdbcTemplate.query(
+                        """
+                select result.application_id, application.candidate_id, profile.full_name as candidate_full_name,
+                       result.overall_score,
                        result.skills_score, result.experience_score, result.education_score,
                        result.match_category, result.matched_skills::text, result.missing_skills::text,
                        result.explanation::text, result.calculated_at
                 from application_match_results result
                 join applications application on application.id = result.application_id
+                left join user_profiles profile on profile.user_id = application.candidate_id
                 where application.job_id = ?
                 order by result.overall_score desc, result.application_id asc
+                limit ? offset ?
                 """,
-                this::mapStoredResult,
-                jobId);
+                        this::mapStoredResult,
+                        jobId,
+                        pageable.getPageSize(),
+                        pageable.getOffset());
+        return new PageImpl<>(results, pageable, total);
     }
 
     private Optional<EmbeddingMetadata> findEmbedding(String table, String idColumn, Long id) {
@@ -211,6 +231,7 @@ public class MatchingDataRepository {
         return new StoredMatchResult(
                 resultSet.getLong("application_id"),
                 resultSet.getLong("candidate_id"),
+                resultSet.getString("candidate_full_name"),
                 resultSet.getBigDecimal("overall_score"),
                 resultSet.getBigDecimal("skills_score"),
                 resultSet.getBigDecimal("experience_score"),
@@ -265,6 +286,7 @@ public class MatchingDataRepository {
     public record StoredMatchResult(
             Long applicationId,
             Long candidateId,
+            String candidateFullName,
             BigDecimal overallScore,
             BigDecimal skillsScore,
             BigDecimal experienceScore,

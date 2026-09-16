@@ -20,10 +20,13 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 
 @Service
@@ -71,11 +74,14 @@ public class ResumeService {
         String originalFileName = file.getOriginalFilename();
         String fileType = resolveFileType(originalFileName, file.getContentType());
         String objectKey = buildObjectKey(candidateId);
+        String filePath = null;
+        AtomicBoolean storageObjectDeleted = new AtomicBoolean(false);
 
         try {
-            String filePath =
+            filePath =
                     storageService.upload(
                             objectKey, file.getInputStream(), file.getSize(), PDF_CONTENT_TYPE);
+            scheduleStorageCleanupOnRollback(filePath, storageObjectDeleted);
             Resume resume =
                     Resume.builder()
                             .candidate(candidate)
@@ -94,6 +100,11 @@ public class ResumeService {
                     exception.getClass().getSimpleName(),
                     exception);
             throw new BadRequestException("Cannot read Resume file");
+        } catch (RuntimeException exception) {
+            if (filePath != null) {
+                deleteStoredObject(filePath, storageObjectDeleted);
+            }
+            throw exception;
         }
     }
 
@@ -141,6 +152,40 @@ public class ResumeService {
     }
 
     /**
+     * Queues a new structured extraction attempt for an owned resume whose latest attempt failed.
+     *
+     * @param candidateId candidate user id
+     * @param resumeId active resume identifier
+     * @return resume response showing its pending parsing status
+     * @throws ResourceNotFoundException when the resume does not exist or is not owned by candidate
+     */
+    @Transactional
+    public ResumeResponse retryResumeParsing(Long candidateId, Long resumeId) {
+        // BR-02 and SE-06: Only the candidate who owns an active failed resume can retry parsing.
+        Resume resume =
+                resumeRepository
+                        .findActiveOwnedByIdForUpdate(resumeId, candidateId)
+                        .orElseThrow(() -> new ResourceNotFoundException("Resume", resumeId));
+        String previousErrorCode = resume.getParsingError();
+        ResumeParseJob retryJob =
+                resumeParseJobService.enqueueRetryJob(resume, resume.getCandidate());
+
+        auditLogService.recordResumeParsingRetry(
+                resume.getCandidate(),
+                resumeId,
+                retryJob.getAttemptNumber() - 1,
+                retryJob.getAttemptNumber(),
+                previousErrorCode);
+
+        log.info(
+                "Resume parsing retry queued: resumeId={}, candidateId={}, attemptNumber={}",
+                resumeId,
+                candidateId,
+                retryJob.getAttemptNumber());
+        return toResumeResponse(resume);
+    }
+
+    /**
      * Returns resumes uploaded by a candidate, newest first.
      *
      * @param candidateId candidate user id
@@ -183,6 +228,36 @@ public class ResumeService {
 
     private String buildObjectKey(Long candidateId) {
         return "resumes/" + candidateId + "/" + UUID.randomUUID() + ".pdf";
+    }
+
+    private void scheduleStorageCleanupOnRollback(
+            String filePath, AtomicBoolean storageObjectDeleted) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(
+                new TransactionSynchronization() {
+                    @Override
+                    public void afterCompletion(int status) {
+                        if (status == STATUS_ROLLED_BACK) {
+                            deleteStoredObject(filePath, storageObjectDeleted);
+                        }
+                    }
+                });
+    }
+
+    private void deleteStoredObject(String filePath, AtomicBoolean storageObjectDeleted) {
+        if (!storageObjectDeleted.compareAndSet(false, true)) {
+            return;
+        }
+        try {
+            storageService.delete(filePath);
+        } catch (RuntimeException exception) {
+            log.error(
+                    "Failed to compensate stored resume object: objectKey={}, reason={}",
+                    filePath,
+                    exception.getClass().getSimpleName());
+        }
     }
 
     private ResumeResponse toResumeResponse(Resume resume) {

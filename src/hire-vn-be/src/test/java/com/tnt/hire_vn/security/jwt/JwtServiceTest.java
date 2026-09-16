@@ -6,6 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -16,6 +19,7 @@ class JwtServiceTest {
     private static final long TOKEN_EXPIRATION_MILLIS = 3_600_000L;
     private static final String CANDIDATE_EMAIL = "candidate@example.com";
     private static final String OTHER_EMAIL = "other@example.com";
+    private static final Instant NOW = Instant.parse("2026-09-06T09:00:00Z");
 
     private JwtService jwtService;
 
@@ -29,7 +33,7 @@ class JwtServiceTest {
     @BeforeEach
     void setUp() {
         JwtProperties jwtProperties = new JwtProperties(TEST_JWT_SECRET, TOKEN_EXPIRATION_MILLIS);
-        jwtService = new JwtService(jwtProperties);
+        jwtService = new JwtService(jwtProperties, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     @Test

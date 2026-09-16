@@ -6,6 +6,7 @@ import com.tnt.hire_vn.common.exception.BadRequestException;
 import com.tnt.hire_vn.resume.enums.ResumeParseJobErrorCode;
 import com.tnt.hire_vn.resume.service.ResumeParseJobService;
 import com.tnt.hire_vn.resume.service.ResumeParsingService;
+import com.tnt.hire_vn.resume.service.ResumeTextExtractionException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -40,7 +41,9 @@ public class ResumeParseJobWorker {
 
             log.info("Resume parsing job completed: jobId={}, persisted={}", parseJobId, persisted);
         } catch (ResumeExtractionException exception) {
-            completeFailure(parseJobId, ResumeParseJobErrorCode.AI_EXTRACTION_FAILED, exception);
+            completeFailure(parseJobId, toErrorCode(exception), exception);
+        } catch (ResumeTextExtractionException exception) {
+            completeFailure(parseJobId, ResumeParseJobErrorCode.INVALID_EXTRACTED_TEXT, exception);
         } catch (BadRequestException exception) {
             completeFailure(
                     parseJobId, ResumeParseJobErrorCode.PDF_TEXT_EXTRACTION_FAILED, exception);
@@ -48,6 +51,17 @@ public class ResumeParseJobWorker {
             completeFailure(
                     parseJobId, ResumeParseJobErrorCode.UNEXPECTED_PROCESSING_ERROR, exception);
         }
+    }
+
+    private ResumeParseJobErrorCode toErrorCode(ResumeExtractionException exception) {
+        return switch (exception.getFailureType()) {
+            case TIMEOUT -> ResumeParseJobErrorCode.AI_TIMEOUT;
+            case RATE_LIMITED -> ResumeParseJobErrorCode.AI_RATE_LIMITED;
+            case INVALID_INPUT -> ResumeParseJobErrorCode.INVALID_EXTRACTED_TEXT;
+            case INPUT_TOO_LARGE -> ResumeParseJobErrorCode.EXTRACTED_TEXT_TOO_LARGE;
+            case MALFORMED_RESPONSE -> ResumeParseJobErrorCode.AI_MALFORMED_RESPONSE;
+            case PROVIDER_FAILURE -> ResumeParseJobErrorCode.AI_EXTRACTION_FAILED;
+        };
     }
 
     private void completeFailure(

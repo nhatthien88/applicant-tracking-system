@@ -5,6 +5,7 @@ WORKDIR /app
 COPY src/hire-vn-be/mvnw     ./mvnw
 COPY src/hire-vn-be/.mvn     ./.mvn
 COPY src/hire-vn-be/pom.xml  ./pom.xml
+COPY src/hire-vn-be/config   ./config
 
 RUN chmod +x mvnw \
     && ./mvnw dependency:go-offline -q

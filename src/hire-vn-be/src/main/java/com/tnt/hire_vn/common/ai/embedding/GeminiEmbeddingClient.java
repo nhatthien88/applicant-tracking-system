@@ -2,9 +2,11 @@ package com.tnt.hire_vn.common.ai.embedding;
 
 import com.tnt.hire_vn.common.ai.embedding.config.GeminiEmbeddingProperties;
 import com.tnt.hire_vn.common.ai.gemini.config.GeminiProperties;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
@@ -30,6 +32,7 @@ public class GeminiEmbeddingClient implements EmbeddingClient {
                 RestClient.builder()
                         .baseUrl(geminiProperties.baseUrl())
                         .defaultHeader("x-goog-api-key", geminiProperties.apiKey())
+                        .requestFactory(requestFactory(geminiProperties))
                         .build();
         this.embeddingProperties = embeddingProperties;
         this.jsonMapper = jsonMapper;
@@ -105,5 +108,12 @@ public class GeminiEmbeddingClient implements EmbeddingClient {
         if (text.length() > embeddingProperties.maxInputChars()) {
             throw new EmbeddingException("Embedding input exceeds the configured character limit");
         }
+    }
+
+    private SimpleClientHttpRequestFactory requestFactory(GeminiProperties properties) {
+        SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
+        requestFactory.setConnectTimeout(Duration.ofMillis(properties.connectTimeoutMs()));
+        requestFactory.setReadTimeout(Duration.ofMillis(properties.readTimeoutMs()));
+        return requestFactory;
     }
 }

@@ -4,10 +4,13 @@ import com.tnt.hire_vn.application.dto.request.UpdateApplicationStatusRequest;
 import com.tnt.hire_vn.application.dto.response.ApplicationStatusHistoryResponse;
 import com.tnt.hire_vn.application.enums.ApplicationStatus;
 import com.tnt.hire_vn.application.service.ApplicationStatusService;
+import com.tnt.hire_vn.common.dto.PageResponse;
 import com.tnt.hire_vn.security.userdetails.CustomUserDetails;
 import jakarta.validation.Valid;
-import java.util.List;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.web.PageableDefault;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -34,8 +37,13 @@ public class AdminApplicationController {
     }
 
     @GetMapping("{applicationId}/status-history")
-    public ResponseEntity<List<ApplicationStatusHistoryResponse>> getApplicationStatusHistory(
-            @PathVariable Long applicationId) {
-        return ResponseEntity.ok(applicationStatusService.getHistoryForAdmin(applicationId));
+    public ResponseEntity<PageResponse<ApplicationStatusHistoryResponse>>
+            getApplicationStatusHistory(
+                    @PathVariable Long applicationId,
+                    @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.ASC)
+                            Pageable pageable) {
+        return ResponseEntity.ok(
+                PageResponse.from(
+                        applicationStatusService.getHistoryForAdmin(applicationId, pageable)));
     }
 }

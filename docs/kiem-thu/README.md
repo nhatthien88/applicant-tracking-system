@@ -7,14 +7,22 @@ trạng thái.
 
 ## Bằng chứng chạy
 
-Lượt chạy gần nhất là **2026-09-05** Lệnh đã chạy:
+Lượt chạy gần nhất là **2026-09-12**. Các lệnh đã chạy:
 
-```bash
-cd src/hire-vn-be
+```powershell
+Set-Location src/hire-vn-be
 mvn spotless:check test
+
+Set-Location ../hire-vn-fe
+pnpm lint
+pnpm typecheck
+& .\node_modules\.bin\vitest.cmd run --maxWorkers=4 --reporter=dot
+pnpm build
 ```
 
-Kết quả: **142 tests passed, 0 failures, 0 errors**.
+Kết quả backend: **178 tests passed, 0 failures, 0 errors**; Spotless và Checkstyle không có vi
+phạm. PostgreSQL Testcontainers đã áp dụng sạch 7 Flyway migrations, gồm matching background job.
+Kết quả frontend: **402 tests passed**; lint, typecheck và production build đều thành công.
 
 ## Kỹ thuật kiểm thử
 
@@ -33,3 +41,6 @@ báo lỗi và báo cáo từ thời điểm này. Cách này giữ dấu vết 
 
 File `ats-api-smoke.http` cung cấp request mẫu. Thay token, ID và dữ liệu demo trước khi chạy;
 không đưa token hoặc PII thật vào file này.
+
+Khi cần ảnh minh chứng demo, chụp response Swagger hoặc REST client của các request trong file
+này sau khi thay token/ID demo; không chụp `.env`, JWT, API key, raw CV hoặc PII thật.

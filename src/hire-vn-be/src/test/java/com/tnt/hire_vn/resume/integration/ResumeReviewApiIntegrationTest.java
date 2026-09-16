@@ -14,6 +14,7 @@ import com.tnt.hire_vn.common.audit.repository.AuditLogRepository;
 import com.tnt.hire_vn.job.entity.Job;
 import com.tnt.hire_vn.job.enums.JobStatus;
 import com.tnt.hire_vn.job.repository.JobRepository;
+import com.tnt.hire_vn.matching.repository.MatchingRecalculationJobRepository;
 import com.tnt.hire_vn.resume.entity.ParsedResume;
 import com.tnt.hire_vn.resume.entity.Resume;
 import com.tnt.hire_vn.resume.enums.ParsingStatus;
@@ -49,6 +50,7 @@ class ResumeReviewApiIntegrationTest extends AbstractPostgresIntegrationTest {
     @Autowired private ResumeRepository resumeRepository;
     @Autowired private ApplicationRepository applicationRepository;
     @Autowired private ParsedResumeRepository parsedResumeRepository;
+    @Autowired private MatchingRecalculationJobRepository matchingRecalculationJobRepository;
     @Autowired private AuditLogRepository auditLogRepository;
     @Autowired private PasswordEncoder passwordEncoder;
     @Autowired private JwtService jwtService;
@@ -76,7 +78,14 @@ class ResumeReviewApiIntegrationTest extends AbstractPostgresIntegrationTest {
                 .andExpect(jsonPath("$.version").value(0))
                 .andExpect(jsonPath("$.reviewStatus").value("PENDING_REVIEW"))
                 .andExpect(
-                        jsonPath("$.extractionResult.fullName.sourceText").value("Nguyen Van An"));
+                        jsonPath("$.extractionResult.fullName.sourceText").value("Nguyen Van An"))
+                .andExpect(jsonPath("$.extractionResult.skills[0].sourceText").value("Java"))
+                .andExpect(
+                        jsonPath("$.extractionResult.experiences[0].company.sourceText")
+                                .value("TNT"))
+                .andExpect(
+                        jsonPath("$.extractionResult.educations[0].school.sourceText")
+                                .value("UIT"));
 
         mockMvc.perform(
                         patch(REVIEW_PATH, job.getId(), application.getId())
@@ -88,8 +97,17 @@ class ResumeReviewApiIntegrationTest extends AbstractPostgresIntegrationTest {
                 .andExpect(jsonPath("$.fullName").value("Nguyen Van An Reviewed"))
                 .andExpect(jsonPath("$.reviewStatus").value("REVIEWED"))
                 .andExpect(jsonPath("$.reviewedAt").isNotEmpty())
+                .andExpect(jsonPath("$.matchingRecalculationJob.jobId").value(job.getId()))
+                .andExpect(jsonPath("$.matchingRecalculationJob.id").isNumber())
                 .andExpect(
-                        jsonPath("$.extractionResult.fullName.sourceText").value("Nguyen Van An"));
+                        jsonPath("$.extractionResult.fullName.sourceText").value("Nguyen Van An"))
+                .andExpect(jsonPath("$.extractionResult.skills[0].sourceText").value("Java"))
+                .andExpect(
+                        jsonPath("$.extractionResult.experiences[0].company.sourceText")
+                                .value("TNT"))
+                .andExpect(
+                        jsonPath("$.extractionResult.educations[0].school.sourceText")
+                                .value("UIT"));
 
         ParsedResume reviewedResume =
                 parsedResumeRepository.findById(parsedResume.getId()).orElseThrow();
@@ -98,6 +116,7 @@ class ResumeReviewApiIntegrationTest extends AbstractPostgresIntegrationTest {
         assertEquals(
                 "Nguyen Van An",
                 reviewedResume.getExtractionResult().path("fullName").path("sourceText").asText());
+        assertEquals(1, matchingRecalculationJobRepository.count());
         assertEquals(
                 1,
                 auditLogRepository.findAll().stream()
@@ -126,7 +145,7 @@ class ResumeReviewApiIntegrationTest extends AbstractPostgresIntegrationTest {
                                 .header(HttpHeaders.AUTHORIZATION, bearerTokenFor(anotherHr)))
                 .andExpect(status().isNotFound())
                 .andExpect(
-                        jsonPath("$.message")
+                        jsonPath("$.error.message")
                                 .value("Application not found with id: " + application.getId()));
 
         assertEquals(0, auditLogRepository.count());
@@ -205,14 +224,7 @@ class ResumeReviewApiIntegrationTest extends AbstractPostgresIntegrationTest {
                                 JsonNodeFactory.instance.arrayNode().add("Original experience"))
                         .educations(JsonNodeFactory.instance.arrayNode().add("Original education"))
                         .rawText("Original CV text")
-                        .extractionResult(
-                                JsonNodeFactory.instance
-                                        .objectNode()
-                                        .set(
-                                                "fullName",
-                                                JsonNodeFactory.instance
-                                                        .objectNode()
-                                                        .put("sourceText", "Nguyen Van An")))
+                        .extractionResult(sourceTrace())
                         .extractionProvider("gemini")
                         .extractionModel("gemini-test")
                         .promptVersion("v1")
@@ -223,6 +235,24 @@ class ResumeReviewApiIntegrationTest extends AbstractPostgresIntegrationTest {
 
     private String bearerTokenFor(User user) {
         return "Bearer " + jwtService.generateAccessToken(new CustomUserDetails(user));
+    }
+
+    private com.fasterxml.jackson.databind.JsonNode sourceTrace() {
+        JsonNodeFactory json = JsonNodeFactory.instance;
+        com.fasterxml.jackson.databind.node.ObjectNode trace = json.objectNode();
+        trace.set("fullName", traceField("Nguyen Van An"));
+        trace.set("skills", json.arrayNode().add(traceField("Java")));
+        com.fasterxml.jackson.databind.node.ObjectNode experience = json.objectNode();
+        experience.set("company", traceField("TNT"));
+        trace.set("experiences", json.arrayNode().add(experience));
+        com.fasterxml.jackson.databind.node.ObjectNode education = json.objectNode();
+        education.set("school", traceField("UIT"));
+        trace.set("educations", json.arrayNode().add(education));
+        return trace;
+    }
+
+    private com.fasterxml.jackson.databind.node.ObjectNode traceField(String sourceText) {
+        return JsonNodeFactory.instance.objectNode().put("sourceText", sourceText);
     }
 
     private String reviewRequest(long version) {

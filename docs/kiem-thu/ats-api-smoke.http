@@ -5,6 +5,7 @@
 @resumeId = REPLACE_WITH_RESUME_ID
 
 ### Register a demo candidate
+# Expected: HTTP 201; body includes userId, role=CANDIDATE, accessToken, tokenType=Bearer, expiresIn.
 POST {{baseUrl}}/api/v1/auth/register
 Content-Type: application/json
 
@@ -12,6 +13,27 @@ Content-Type: application/json
   "fullName": "Demo Candidate",
   "email": "demo.candidate@example.com",
   "password": "Password123!"
+}
+
+### Login and initialize an authenticated frontend session
+# Expected: HTTP 200; body includes the same five AuthResponse fields as registration.
+POST {{baseUrl}}/api/v1/auth/login
+Content-Type: application/json
+
+{
+  "email": "demo.candidate@example.com",
+  "password": "Password123!"
+}
+
+### Validation error contract
+# Expected: HTTP 400 with error.code=VALIDATION_FAILED, error.message and error.details.
+POST {{baseUrl}}/api/v1/auth/register
+Content-Type: application/json
+
+{
+  "fullName": "",
+  "email": "invalid-email",
+  "password": "short"
 }
 
 ### Create a draft job
@@ -47,10 +69,20 @@ Content-Type: application/json
   "resumeId": {{resumeId}}
 }
 
+### Retry a failed resume parse
+# Expected: HTTP 202; only the owner of an active resume whose latest attempt failed can retry.
+POST {{baseUrl}}/api/v1/candidate/resumes/{{resumeId}}/parse/retry
+Authorization: Bearer {{candidateToken}}
+
 ### Candidate views only own applications
 GET {{baseUrl}}/api/v1/candidate/applications?page=0&size=10
 Authorization: Bearer {{candidateToken}}
 
 ### HR views applications for an owned job
 GET {{baseUrl}}/api/v1/hr/jobs/{{jobId}}/applications?page=0&size=10
+Authorization: Bearer {{hrToken}}
+
+### HR views a ranking for an owned job
+# Each data row may include candidateFullName. It must not include raw CV, email or phone number.
+GET {{baseUrl}}/api/v1/hr/jobs/{{jobId}}/matches?page=0&size=10
 Authorization: Bearer {{hrToken}}

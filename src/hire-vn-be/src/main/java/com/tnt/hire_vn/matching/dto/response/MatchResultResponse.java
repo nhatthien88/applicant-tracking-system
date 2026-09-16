@@ -10,6 +10,7 @@ public record MatchResultResponse(
         int rank,
         Long applicationId,
         Long candidateId,
+        String candidateFullName,
         BigDecimal overallScore,
         BigDecimal skillsScore,
         BigDecimal experienceScore,

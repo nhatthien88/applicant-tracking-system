@@ -12,4 +12,6 @@ public record GeminiProperties(
         @NotBlank String model,
         @NotBlank String baseUrl,
         @Min(1) int maxInputChars,
-        @Min(1) int maxOutputTokens) {}
+        @Min(1) int maxOutputTokens,
+        @Min(1) int connectTimeoutMs,
+        @Min(1) int readTimeoutMs) {}

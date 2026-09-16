@@ -15,6 +15,7 @@ import com.tnt.hire_vn.common.exception.BadRequestException;
 import com.tnt.hire_vn.resume.enums.ResumeParseJobErrorCode;
 import com.tnt.hire_vn.resume.service.ResumeParseJobService;
 import com.tnt.hire_vn.resume.service.ResumeParsingService;
+import com.tnt.hire_vn.resume.service.ResumeTextExtractionException;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
@@ -92,7 +93,7 @@ class ResumeParseJobWorkerTest {
 
         // Assert
         verify(resumeParseJobService)
-                .completeFailed(parseJobId, ResumeParseJobErrorCode.AI_EXTRACTION_FAILED);
+                .completeFailed(parseJobId, ResumeParseJobErrorCode.AI_MALFORMED_RESPONSE);
         verify(resumeParseJobService, never()).completeSuccessfully(any(), any(), any());
     }
 
@@ -112,6 +113,25 @@ class ResumeParseJobWorkerTest {
         verify(resumeParseJobService)
                 .completeFailed(parseJobId, ResumeParseJobErrorCode.PDF_TEXT_EXTRACTION_FAILED);
         verify(resumeParsingService).extractRawTextForProcessingJob(parseJobId);
+        verify(resumeParsingService, never()).extractStructuredData(any());
+        verify(resumeParseJobService, never()).completeSuccessfully(any(), any(), any());
+    }
+
+    @Test
+    void processNextQueuedJob_whenExtractedTextIsEmpty_shouldRecordInvalidTextFailure() {
+        // Arrange
+        Long parseJobId = 20L;
+
+        when(resumeParseJobService.claimNextQueuedJob()).thenReturn(Optional.of(parseJobId));
+        when(resumeParsingService.extractRawTextForProcessingJob(parseJobId))
+                .thenThrow(new ResumeTextExtractionException("Resume PDF has no usable text"));
+
+        // Act
+        resumeParseJobWorker.processNextQueuedJob();
+
+        // Assert
+        verify(resumeParseJobService)
+                .completeFailed(parseJobId, ResumeParseJobErrorCode.INVALID_EXTRACTED_TEXT);
         verify(resumeParsingService, never()).extractStructuredData(any());
         verify(resumeParseJobService, never()).completeSuccessfully(any(), any(), any());
     }

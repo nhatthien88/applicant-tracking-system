@@ -1,6 +1,7 @@
 package com.tnt.hire_vn.job.integration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -21,6 +22,13 @@ import com.tnt.hire_vn.user.entity.User;
 import com.tnt.hire_vn.user.enums.UserRole;
 import com.tnt.hire_vn.user.repository.UserRepository;
 import java.time.LocalDate;
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -106,8 +114,8 @@ class JobApiIntegrationTest extends AbstractPostgresIntegrationTest {
                                 .content(jsonMapper.writeValueAsString(request)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400))
-                .andExpect(jsonPath("$.error").value("Bad Request"))
-                .andExpect(jsonPath("$.message").isNotEmpty())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.error.message").isNotEmpty())
                 .andExpect(jsonPath("$.path").value(HR_JOBS_PATH));
 
         assertEquals(0, jobRepository.count());
@@ -196,16 +204,14 @@ class JobApiIntegrationTest extends AbstractPostgresIntegrationTest {
                                 .header(HttpHeaders.AUTHORIZATION, bearerTokenFor(anotherHr)))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404))
-                .andExpect(jsonPath("$.error").value("Not Found"))
+                .andExpect(jsonPath("$.error.code").value("RESOURCE_NOT_FOUND"))
                 .andExpect(jsonPath("$.path").value(HR_JOBS_PATH + "/" + job.getId()));
     }
 
     @Test
-    void getAllOpenJobs_shouldReturnOnlyOpenJobs() throws Exception {
+    void getAllOpenJobs_withoutAuthentication_shouldReturnOnlyOpenJobs() throws Exception {
 
         // Arrange
-        User candidate = createUser("candidate.list@example.com", UserRole.CANDIDATE);
-
         User hr = createUser("hr.candidate-list@example.com", UserRole.HR);
 
         Job openJob = createJob(hr, "Open Job", JobStatus.OPEN);
@@ -217,11 +223,7 @@ class JobApiIntegrationTest extends AbstractPostgresIntegrationTest {
         createJob(hr, "Closed Job", JobStatus.CLOSED);
 
         // Act + Assert
-        mockMvc.perform(
-                        get(CANDIDATE_JOBS_PATH)
-                                .header(HttpHeaders.AUTHORIZATION, bearerTokenFor(candidate))
-                                .param("page", "0")
-                                .param("size", "10"))
+        mockMvc.perform(get(CANDIDATE_JOBS_PATH).param("page", "0").param("size", "10"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.total").value(1))
                 .andExpect(jsonPath("$.data.length()").value(1))
@@ -230,24 +232,34 @@ class JobApiIntegrationTest extends AbstractPostgresIntegrationTest {
     }
 
     @Test
-    void getJobDetail_withOpenJob_shouldReturnJob() throws Exception {
+    void getJobDetail_withOpenJobWithoutAuthentication_shouldReturnJob() throws Exception {
 
         // Arrange
-        User candidate = createUser("candidate.open-detail@example.com", UserRole.CANDIDATE);
-
         User hr = createUser("hr.open-detail@example.com", UserRole.HR);
 
         Job openJob = createJob(hr, "Open Detail Job", JobStatus.OPEN);
 
         // Act + Assert
-        mockMvc.perform(
-                        get(CANDIDATE_JOBS_PATH + "/{jobId}", openJob.getId())
-                                .header(HttpHeaders.AUTHORIZATION, bearerTokenFor(candidate)))
+        mockMvc.perform(get(CANDIDATE_JOBS_PATH + "/{jobId}", openJob.getId()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(openJob.getId()))
                 .andExpect(jsonPath("$.hrId").value(hr.getId()))
                 .andExpect(jsonPath("$.title").value("Open Detail Job"))
                 .andExpect(jsonPath("$.jobStatus").value("OPEN"));
+    }
+
+    @Test
+    void candidateOwnedEndpoints_withoutAuthentication_shouldRemainUnauthorized() throws Exception {
+        mockMvc.perform(get("/api/v1/candidate/resumes"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error.code").value("UNAUTHENTICATED"));
+
+        mockMvc.perform(
+                        post(CANDIDATE_JOBS_PATH + "/{jobId}/applications", 1L)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"resumeId\":1}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error.code").value("UNAUTHENTICATED"));
     }
 
     @Test
@@ -266,7 +278,7 @@ class JobApiIntegrationTest extends AbstractPostgresIntegrationTest {
                                 .header(HttpHeaders.AUTHORIZATION, bearerTokenFor(candidate)))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404))
-                .andExpect(jsonPath("$.error").value("Not Found"))
+                .andExpect(jsonPath("$.error.code").value("RESOURCE_NOT_FOUND"))
                 .andExpect(jsonPath("$.path").value(CANDIDATE_JOBS_PATH + "/" + closedJob.getId()));
     }
 
@@ -320,10 +332,50 @@ class JobApiIntegrationTest extends AbstractPostgresIntegrationTest {
                                 .content(jsonMapper.writeValueAsString(request)))
                 .andExpect(status().isConflict())
                 .andExpect(
-                        jsonPath("$.message")
+                        jsonPath("$.error.message")
                                 .value("Job has been updated. Reload it before saving changes."));
 
         assertEquals("Draft Job", jobRepository.findById(job.getId()).orElseThrow().getTitle());
+    }
+
+    @Test
+    void updateJob_withConcurrentRequestsUsingSameVersion_shouldAllowOnlyOneWrite()
+            throws Exception {
+        User hr = createUser("hr.concurrent@example.com", UserRole.HR);
+        Job job = createJob(hr, "Concurrent Job", JobStatus.DRAFT);
+        String authorization = bearerTokenFor(hr);
+        String firstRequest = updateJobRequest(job.getVersion(), "Concurrent Job One");
+        String secondRequest = updateJobRequest(job.getVersion(), "Concurrent Job Two");
+
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<Integer> first =
+                    executor.submit(
+                            concurrentUpdate(
+                                    job.getId(), authorization, firstRequest, ready, start));
+            Future<Integer> second =
+                    executor.submit(
+                            concurrentUpdate(
+                                    job.getId(), authorization, secondRequest, ready, start));
+
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            start.countDown();
+
+            List<Integer> statuses =
+                    List.of(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS));
+            assertEquals(1, statuses.stream().filter(statusCode -> statusCode == 200).count());
+            assertEquals(1, statuses.stream().filter(statusCode -> statusCode == 409).count());
+
+            Job savedJob = jobRepository.findById(job.getId()).orElseThrow();
+            assertEquals(1L, savedJob.getVersion());
+            assertTrue(
+                    List.of("Concurrent Job One", "Concurrent Job Two")
+                            .contains(savedJob.getTitle()));
+        } finally {
+            executor.shutdownNow();
+        }
     }
 
     @Test
@@ -346,7 +398,7 @@ class JobApiIntegrationTest extends AbstractPostgresIntegrationTest {
         updateStatus(hr, job.getId(), JobStatus.OPEN)
                 .andExpect(status().isBadRequest())
                 .andExpect(
-                        jsonPath("$.message")
+                        jsonPath("$.error.message")
                                 .value("Job status cannot change from CLOSED to OPEN"));
 
         assertEquals(
@@ -404,6 +456,41 @@ class JobApiIntegrationTest extends AbstractPostgresIntegrationTest {
                         .content(
                                 jsonMapper.writeValueAsString(
                                         new UpdateJobStatusRequest(version, status))));
+    }
+
+    private String updateJobRequest(Long version, String title) throws Exception {
+        return jsonMapper.writeValueAsString(
+                new UpdateJobRequest(
+                        version,
+                        title,
+                        "Build resilient backend services.",
+                        "Java, Spring Boot, PostgreSQL",
+                        "Flexible hours",
+                        "Da Nang",
+                        FUTURE_DEADLINE));
+    }
+
+    private Callable<Integer> concurrentUpdate(
+            Long jobId,
+            String authorization,
+            String requestBody,
+            CountDownLatch ready,
+            CountDownLatch start) {
+        return () -> {
+            ready.countDown();
+            if (!start.await(5, TimeUnit.SECONDS)) {
+                throw new IllegalStateException(
+                        "Concurrent job update did not receive start signal");
+            }
+            return mockMvc.perform(
+                            put(HR_JOBS_PATH + "/{jobId}", jobId)
+                                    .header(HttpHeaders.AUTHORIZATION, authorization)
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content(requestBody))
+                    .andReturn()
+                    .getResponse()
+                    .getStatus();
+        };
     }
 
     private String bearerTokenFor(User user) {

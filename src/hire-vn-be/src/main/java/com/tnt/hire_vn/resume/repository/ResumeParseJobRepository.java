@@ -3,6 +3,7 @@ package com.tnt.hire_vn.resume.repository;
 import com.tnt.hire_vn.resume.entity.ResumeParseJob;
 import com.tnt.hire_vn.resume.enums.ResumeParseJobStatus;
 import jakarta.persistence.LockModeType;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -17,6 +18,10 @@ import org.springframework.stereotype.Repository;
 public interface ResumeParseJobRepository extends JpaRepository<ResumeParseJob, Long> {
     List<ResumeParseJob> findByResume_IdAndStatusIn(
             Long resumeId, Collection<ResumeParseJobStatus> statuses);
+
+    long countByStartedAtBetween(Instant fromInclusive, Instant toExclusive);
+
+    Optional<ResumeParseJob> findTopByResume_IdOrderByAttemptNumberDesc(Long resumeId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query(

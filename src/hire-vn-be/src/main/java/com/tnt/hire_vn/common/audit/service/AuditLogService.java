@@ -23,6 +23,46 @@ public class AuditLogService {
     private final AuditLogRepository auditLogRepository;
 
     /**
+     * Records an administrator viewing account identifiers without copying email or name into the
+     * audit data.
+     *
+     * @param actor administrator who viewed the account page
+     * @param returnedUserCount number of accounts returned on the requested page
+     */
+    @Transactional
+    public void recordAdminUsersView(User actor, int returnedUserCount) {
+        ObjectNode metadata = JSON.objectNode().put("returnedUserCount", returnedUserCount);
+        auditLogRepository.save(
+                AuditLog.builder()
+                        .actor(actor)
+                        .actorType(AuditActorType.USER)
+                        .action(AuditAction.ADMIN_USERS_VIEWED)
+                        .entityType(AuditEntityType.USER)
+                        .entityId(actor.getId())
+                        .metadata(metadata)
+                        .build());
+    }
+
+    /**
+     * Records an administrator creating a staff account without copying account PII into the log.
+     *
+     * @param actor administrator who created the account
+     * @param staffUserId created staff account identifier
+     */
+    @Transactional
+    public void recordStaffUserCreation(User actor, Long staffUserId) {
+        auditLogRepository.save(
+                AuditLog.builder()
+                        .actor(actor)
+                        .actorType(AuditActorType.USER)
+                        .action(AuditAction.STAFF_USER_CREATED)
+                        .entityType(AuditEntityType.USER)
+                        .entityId(staffUserId)
+                        .metadata(JSON.objectNode())
+                        .build());
+    }
+
+    /**
      * Records a candidate soft-deleting a resume without storing resume content or personal data.
      *
      * @param actor candidate who requested the deletion
@@ -52,6 +92,69 @@ public class AuditLogService {
                         .build();
 
         auditLogRepository.save(auditLog);
+    }
+
+    /**
+     * Records an HR access to the original resume file without retaining candidate content.
+     *
+     * @param actor HR user who opened the resume
+     * @param resumeId opened resume identifier
+     * @param applicationId application through which the file was accessed
+     * @param jobId job that scopes the HR user's access
+     */
+    @Transactional
+    public void recordResumeView(User actor, Long resumeId, Long applicationId, Long jobId) {
+        ObjectNode metadata =
+                JSON.objectNode().put("applicationId", applicationId).put("jobId", jobId);
+
+        auditLogRepository.save(
+                AuditLog.builder()
+                        .actor(actor)
+                        .actorType(AuditActorType.USER)
+                        .action(AuditAction.RESUME_VIEWED)
+                        .entityType(AuditEntityType.RESUME)
+                        .entityId(resumeId)
+                        .metadata(metadata)
+                        .build());
+    }
+
+    /**
+     * Records a candidate requesting a new parsing attempt without retaining resume content.
+     *
+     * @param actor candidate who requested the retry
+     * @param resumeId retried resume identifier
+     * @param previousAttempt failed parsing attempt number
+     * @param retryAttempt newly queued parsing attempt number
+     * @param previousErrorCode stable error code from the previous failed attempt
+     */
+    @Transactional
+    public void recordResumeParsingRetry(
+            User actor,
+            Long resumeId,
+            int previousAttempt,
+            int retryAttempt,
+            String previousErrorCode) {
+        ObjectNode beforeState =
+                JSON.objectNode()
+                        .put("parsingStatus", "FAILED")
+                        .put("attemptNumber", previousAttempt);
+        ObjectNode afterState =
+                JSON.objectNode()
+                        .put("parsingStatus", "PENDING")
+                        .put("attemptNumber", retryAttempt);
+        ObjectNode metadata = JSON.objectNode().put("previousErrorCode", previousErrorCode);
+
+        auditLogRepository.save(
+                AuditLog.builder()
+                        .actor(actor)
+                        .actorType(AuditActorType.USER)
+                        .action(AuditAction.RESUME_PARSE_RETRY_REQUESTED)
+                        .entityType(AuditEntityType.RESUME)
+                        .entityId(resumeId)
+                        .beforeState(beforeState)
+                        .afterState(afterState)
+                        .metadata(metadata)
+                        .build());
     }
 
     /**

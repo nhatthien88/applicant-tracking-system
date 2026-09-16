@@ -9,13 +9,16 @@ import com.tnt.hire_vn.resume.entity.ParsedResume;
 import com.tnt.hire_vn.resume.entity.Resume;
 import com.tnt.hire_vn.resume.entity.ResumeParseJob;
 import com.tnt.hire_vn.resume.enums.ResumeParseJobStatus;
+import com.tnt.hire_vn.resume.service.ResumeTextSanitizer;
+import com.tnt.hire_vn.resume.service.SkillListNormalizer;
 import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class ResumeExtractionResultMapperTest {
 
-    private final ResumeExtractionResultMapper mapper = new ResumeExtractionResultMapper();
+    private final ResumeExtractionResultMapper mapper =
+            new ResumeExtractionResultMapper(new ResumeTextSanitizer(), new SkillListNormalizer());
 
     private ResumeParseJob createParseJob() {
         Resume resume =
@@ -131,5 +134,67 @@ class ResumeExtractionResultMapperTest {
         assertEquals("gemini-test-model", result.getExtractionModel());
         assertEquals("resume-extraction-v1", result.getPromptVersion());
         assertEquals(extractedAt, result.getExtractedAt());
+    }
+
+    @Test
+    void toParsedResume_withUnsafePdfAndAiText_shouldSanitizePersistedValues() {
+        // Arrange
+        ResumeParseJob parseJob = createParseJob();
+        ResumeExtractionResult extractionResult =
+                new ResumeExtractionResult(
+                        field("Nguyen\u0000 Van A"),
+                        null,
+                        null,
+                        field("Java\u0007 developer"),
+                        List.of(field("Spring\u0000 Boot")),
+                        List.of(),
+                        List.of());
+
+        // Act
+        ParsedResume result =
+                mapper.toParsedResume(
+                        parseJob,
+                        "CV\u0000 text",
+                        extractionResult,
+                        Instant.parse("2026-09-01T10:30:00Z"));
+
+        // Assert
+        assertEquals("Nguyen  Van A", result.getFullName());
+        assertEquals("Java  developer", result.getSummary());
+        assertEquals("Spring  Boot", result.getSkills().get(0).get("value").asText());
+        assertEquals("CV  text", result.getRawText());
+        assertEquals(
+                "Nguyen  Van A",
+                result.getExtractionResult().path("fullName").path("value").asText());
+    }
+
+    @Test
+    void toParsedResume_withGroupedSkills_shouldPersistAtomicSkillsAndKeepSourceTrace() {
+        // Arrange
+        ResumeParseJob parseJob = createParseJob();
+        ResumeExtractionResult.ExtractedField groupedSkill =
+                new ResumeExtractionResult.ExtractedField(
+                        "SQL, Excel, Python", 0.91, "Technical skills: SQL, Excel, Python");
+        ResumeExtractionResult extractionResult =
+                new ResumeExtractionResult(
+                        null, null, null, null, List.of(groupedSkill), List.of(), List.of());
+
+        // Act
+        ParsedResume result =
+                mapper.toParsedResume(
+                        parseJob,
+                        "raw text",
+                        extractionResult,
+                        Instant.parse("2026-09-01T10:30:00Z"));
+
+        // Assert
+        assertEquals(3, result.getSkills().size());
+        assertEquals("SQL", result.getSkills().get(0).path("value").asText());
+        assertEquals("Python", result.getSkills().get(2).path("value").asText());
+        assertEquals(
+                "Technical skills: SQL, Excel, Python",
+                result.getSkills().get(2).path("sourceText").asText());
+        assertEquals(
+                "Excel", result.getExtractionResult().path("skills").get(1).path("value").asText());
     }
 }

@@ -1,5 +1,6 @@
 package com.tnt.hire_vn.matching.integration;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -9,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.tnt.hire_vn.job.entity.Job;
 import com.tnt.hire_vn.job.enums.JobStatus;
 import com.tnt.hire_vn.job.repository.JobRepository;
+import com.tnt.hire_vn.matching.repository.MatchingRecalculationJobRepository;
 import com.tnt.hire_vn.security.jwt.JwtService;
 import com.tnt.hire_vn.security.userdetails.CustomUserDetails;
 import com.tnt.hire_vn.support.AbstractPostgresIntegrationTest;
@@ -32,6 +34,7 @@ class MatchingApiIntegrationTest extends AbstractPostgresIntegrationTest {
     @Autowired private MockMvc mockMvc;
     @Autowired private UserRepository userRepository;
     @Autowired private JobRepository jobRepository;
+    @Autowired private MatchingRecalculationJobRepository matchingRecalculationJobRepository;
     @Autowired private PasswordEncoder passwordEncoder;
     @Autowired private JwtService jwtService;
 
@@ -76,9 +79,21 @@ class MatchingApiIntegrationTest extends AbstractPostgresIntegrationTest {
         mockMvc.perform(
                         post(MATCHES_PATH + "/recalculate", job.getId())
                                 .header(HttpHeaders.AUTHORIZATION, bearerTokenFor(hr)))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.id").isNumber())
+                .andExpect(jsonPath("$.jobId").value(job.getId()))
+                .andExpect(jsonPath("$.status").value("QUEUED"));
+
+        Long recalculationJobId = matchingRecalculationJobRepository.findAll().getFirst().getId();
+        mockMvc.perform(
+                        get(
+                                        MATCHES_PATH + "/recalculate/{recalculationJobId}",
+                                        job.getId(),
+                                        recalculationJobId)
+                                .header(HttpHeaders.AUTHORIZATION, bearerTokenFor(hr)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.eligibleApplicationCount").value(0))
-                .andExpect(jsonPath("$.recalculatedCount").value(0));
+                .andExpect(jsonPath("$.id").value(recalculationJobId))
+                .andExpect(jsonPath("$.jobId").value(job.getId()));
 
         mockMvc.perform(
                         get(MATCHES_PATH, job.getId())
@@ -101,7 +116,93 @@ class MatchingApiIntegrationTest extends AbstractPostgresIntegrationTest {
                         get(MATCHES_PATH + "/config", job.getId())
                                 .header(HttpHeaders.AUTHORIZATION, bearerTokenFor(anotherHr)))
                 .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.message").value("Job not found with id: " + job.getId()));
+                .andExpect(
+                        jsonPath("$.error.message").value("Job not found with id: " + job.getId()));
+
+        mockMvc.perform(
+                        get(MATCHES_PATH, job.getId())
+                                .header(HttpHeaders.AUTHORIZATION, bearerTokenFor(anotherHr)))
+                .andExpect(status().isNotFound())
+                .andExpect(
+                        jsonPath("$.error.message").value("Job not found with id: " + job.getId()));
+
+        Long auditCount =
+                jdbcTemplate.queryForObject(
+                        """
+                        select count(*)
+                        from audit_logs
+                        where actor_id = ? and action = 'MATCH_RESULTS_VIEWED' and entity_id = ?
+                        """,
+                        Long.class,
+                        anotherHr.getId(),
+                        job.getId());
+        assertEquals(0L, auditCount);
+    }
+
+    @Test
+    void matchingResults_withOwnerHr_shouldIncludeCandidateFullNameAndRecordAudit()
+            throws Exception {
+        User hr = createUser("hr.matching-result@example.com", UserRole.HR);
+        User candidate = createUser("candidate.matching-result@example.com", UserRole.CANDIDATE);
+        Job job = createJob(hr);
+        jdbcTemplate.update(
+                "insert into user_profiles (user_id, full_name) values (?, ?)",
+                candidate.getId(),
+                "Demo Candidate");
+        Long resumeId =
+                jdbcTemplate.queryForObject(
+                        """
+                        insert into resumes (candidate_id, file_path, file_name, file_type, file_size)
+                        values (?, 'resumes/demo-candidate.pdf', 'demo-candidate.pdf', 'PDF', 100)
+                        returning id
+                        """,
+                        Long.class,
+                        candidate.getId());
+        Long applicationId =
+                jdbcTemplate.queryForObject(
+                        """
+                        insert into applications (candidate_id, job_id, resume_id, status)
+                        values (?, ?, ?, 'PENDING')
+                        returning id
+                        """,
+                        Long.class,
+                        candidate.getId(),
+                        job.getId(),
+                        resumeId);
+        jdbcTemplate.update(
+                """
+                insert into application_match_results
+                    (application_id, overall_score, skills_score, experience_score, education_score,
+                     match_category, matched_skills, missing_skills, explanation, source_hash,
+                     config_version, calculated_at)
+                values (?, 89, 90, 85, 80, 'STRONG_MATCH', '[\"Java\"]'::jsonb, '[]'::jsonb,
+                        '{\"scoringVersion\":\"v1\"}'::jsonb, 'demo-source-hash', 0,
+                        current_timestamp)
+                """,
+                applicationId);
+
+        mockMvc.perform(
+                        get(MATCHES_PATH, job.getId())
+                                .header(HttpHeaders.AUTHORIZATION, bearerTokenFor(hr)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].applicationId").value(applicationId))
+                .andExpect(jsonPath("$.data[0].candidateId").value(candidate.getId()))
+                .andExpect(jsonPath("$.data[0].candidateFullName").value("Demo Candidate"))
+                .andExpect(jsonPath("$.data[0].email").doesNotExist())
+                .andExpect(jsonPath("$.data[0].phoneNumber").doesNotExist())
+                .andExpect(jsonPath("$.data[0].rawText").doesNotExist());
+
+        Long auditCount =
+                jdbcTemplate.queryForObject(
+                        """
+                        select count(*)
+                        from audit_logs
+                        where actor_id = ? and action = 'MATCH_RESULTS_VIEWED' and entity_id = ?
+                        """,
+                        Long.class,
+                        hr.getId(),
+                        job.getId());
+        assertEquals(1L, auditCount);
     }
 
     @Test
@@ -125,7 +226,9 @@ class MatchingApiIntegrationTest extends AbstractPostgresIntegrationTest {
                                         }
                                         """))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value("Matching weights must total exactly 100"));
+                .andExpect(
+                        jsonPath("$.error.message")
+                                .value("Matching weights must total exactly 100"));
     }
 
     @Test

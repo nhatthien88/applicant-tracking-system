@@ -4,6 +4,7 @@ import com.tnt.hire_vn.job.entity.Job;
 import com.tnt.hire_vn.matching.enums.MatchCategory;
 import com.tnt.hire_vn.matching.repository.MatchingDataRepository.MatchingConfig;
 import com.tnt.hire_vn.resume.entity.ParsedResume;
+import com.tnt.hire_vn.resume.service.SkillListNormalizer;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.HashMap;
@@ -51,9 +52,12 @@ public class MatchScoreCalculator {
                     "laravel");
 
     private final MatchingContentBuilder contentBuilder;
+    private final SkillListNormalizer skillListNormalizer;
 
-    public MatchScoreCalculator(MatchingContentBuilder contentBuilder) {
+    public MatchScoreCalculator(
+            MatchingContentBuilder contentBuilder, SkillListNormalizer skillListNormalizer) {
         this.contentBuilder = contentBuilder;
+        this.skillListNormalizer = skillListNormalizer;
     }
 
     public MatchScores calculate(
@@ -110,10 +114,7 @@ public class MatchScoreCalculator {
     }
 
     private Set<String> normalizeSkills(ParsedResume parsedResume) {
-        return contentBuilder.collectText(parsedResume.getSkills()).stream()
-                .map(contentBuilder::normalize)
-                .filter(value -> !value.isBlank())
-                .collect(Collectors.toSet());
+        return skillListNormalizer.readNormalizedSkillNames(parsedResume.getSkills());
     }
 
     private ComponentScore calculateExperienceScore(

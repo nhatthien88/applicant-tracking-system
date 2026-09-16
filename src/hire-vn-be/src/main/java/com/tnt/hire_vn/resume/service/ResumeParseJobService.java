@@ -2,7 +2,11 @@ package com.tnt.hire_vn.resume.service;
 
 import com.tnt.hire_vn.common.ai.gemini.config.GeminiProperties;
 import com.tnt.hire_vn.common.ai.resume.ResumeExtractionResult;
+import com.tnt.hire_vn.common.exception.BadRequestException;
+import com.tnt.hire_vn.common.exception.ConflictException;
 import com.tnt.hire_vn.common.exception.ResourceNotFoundException;
+import com.tnt.hire_vn.resume.config.ResumeParsingBudgetProperties;
+import com.tnt.hire_vn.resume.config.ResumeParsingRetryProperties;
 import com.tnt.hire_vn.resume.entity.ParsedResume;
 import com.tnt.hire_vn.resume.entity.Resume;
 import com.tnt.hire_vn.resume.entity.ResumeParseJob;
@@ -16,7 +20,9 @@ import com.tnt.hire_vn.resume.repository.ResumeRepository;
 import com.tnt.hire_vn.user.entity.User;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Optional;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -28,6 +34,8 @@ public class ResumeParseJobService {
 
     private static final String AI_PROVIDER = "GEMINI";
     private static final String PROMPT_VERSION = "resume-extraction-v1";
+    private static final Set<ResumeParseJobStatus> ACTIVE_STATUSES =
+            Set.of(ResumeParseJobStatus.QUEUED, ResumeParseJobStatus.PROCESSING);
 
     private final ResumeParseJobRepository resumeParseJobRepository;
     private final GeminiProperties geminiProperties;
@@ -35,6 +43,8 @@ public class ResumeParseJobService {
     private final ResumeRepository resumeRepository;
     private final ParsedResumeRepository parsedResumeRepository;
     private final ResumeExtractionResultMapper resumeExtractionResultMapper;
+    private final ResumeParsingBudgetProperties resumeParsingBudgetProperties;
+    private final ResumeParsingRetryProperties resumeParsingRetryProperties;
 
     /**
      * Creates the first queued parsing task for a persisted resume.
@@ -59,12 +69,73 @@ public class ResumeParseJobService {
     }
 
     /**
+     * Creates a new attempt for a failed resume extraction without overwriting prior job history.
+     *
+     * @param resume active resume locked by the caller
+     * @param requestedBy candidate who owns the resume and requested the retry
+     * @return the newly queued retry job
+     * @throws ConflictException when a parse job is active or the resume has structured data
+     * @throws BadRequestException when no failed job exists or retry attempts are exhausted
+     */
+    @Transactional
+    public ResumeParseJob enqueueRetryJob(Resume resume, User requestedBy) {
+        // BR-02: Each parsing retry is a new auditable attempt; old failures remain immutable.
+        if (parsedResumeRepository.existsByResume_Id(resume.getId())) {
+            throw new ConflictException("Resume has already been parsed successfully");
+        }
+        if (!resumeParseJobRepository
+                .findByResume_IdAndStatusIn(resume.getId(), ACTIVE_STATUSES)
+                .isEmpty()) {
+            throw new ConflictException("Resume parsing is already in progress");
+        }
+
+        ResumeParseJob latestJob =
+                resumeParseJobRepository
+                        .findTopByResume_IdOrderByAttemptNumberDesc(resume.getId())
+                        .orElseThrow(
+                                () ->
+                                        new BadRequestException(
+                                                "Resume does not have a failed parsing job"));
+        if (latestJob.getStatus() != ResumeParseJobStatus.FAILED) {
+            throw new ConflictException("Resume parsing is not eligible for retry");
+        }
+        if (latestJob.getAttemptNumber() >= resumeParsingRetryProperties.maxAttempts()) {
+            throw new BadRequestException("Resume parsing retry limit has been reached");
+        }
+
+        ResumeParseJob retryJob =
+                ResumeParseJob.builder()
+                        .resume(resume)
+                        .requestedBy(requestedBy)
+                        .attemptNumber(latestJob.getAttemptNumber() + 1)
+                        .status(ResumeParseJobStatus.QUEUED)
+                        .aiProvider(AI_PROVIDER)
+                        .aiModel(geminiProperties.model())
+                        .promptVersion(PROMPT_VERSION)
+                        .build();
+        ResumeParseJob savedRetryJob = resumeParseJobRepository.save(retryJob);
+
+        resume.setParsingStatus(ParsingStatus.PENDING);
+        resume.setParsingError(null);
+
+        return savedRetryJob;
+    }
+
+    /**
      * Claims the oldest queued resume parsing job for one worker.
      *
      * @return the claimed job ID, or empty when no queued job is available
      */
     @Transactional
     public Optional<Long> claimNextQueuedJob() {
+        Instant now = clock.instant();
+        if (resumeParseJobRepository.countByStartedAtBetween(now.minus(1, ChronoUnit.MINUTES), now)
+                        >= resumeParsingBudgetProperties.maxJobsPerMinute()
+                || resumeParseJobRepository.countByStartedAtBetween(
+                                now.truncatedTo(ChronoUnit.DAYS), now)
+                        >= resumeParsingBudgetProperties.maxJobsPerDay()) {
+            return Optional.empty();
+        }
         return resumeParseJobRepository
                 .findNextJobsForUpdate(ResumeParseJobStatus.QUEUED, PageRequest.of(0, 1))
                 .stream()
@@ -73,7 +144,7 @@ public class ResumeParseJobService {
                         parseJob -> {
                             // BR-02: Only one worker may process a queued resume parsing job.
                             parseJob.setStatus(ResumeParseJobStatus.PROCESSING);
-                            parseJob.setStartedAt(clock.instant());
+                            parseJob.setStartedAt(now);
 
                             return parseJob.getId();
                         });

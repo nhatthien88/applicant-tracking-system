@@ -16,8 +16,9 @@ import com.tnt.hire_vn.user.entity.User;
 import com.tnt.hire_vn.user.repository.UserRepository;
 import java.time.Clock;
 import java.time.Instant;
-import java.util.List;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -88,29 +89,32 @@ public class ApplicationStatusService {
      * @param hrId authenticated HR user identifier
      * @param jobId job identifier in the HR route
      * @param applicationId application identifier in the HR route
-     * @return ordered status history without candidate PII
+     * @param pageable requested page and page size
+     * @return ordered status-history page without candidate PII
      * @throws ResourceNotFoundException when the HR does not own the application
      */
     @Transactional(readOnly = true)
-    public List<ApplicationStatusHistoryResponse> getHistoryForHr(
-            Long hrId, Long jobId, Long applicationId) {
+    public Page<ApplicationStatusHistoryResponse> getHistoryForHr(
+            Long hrId, Long jobId, Long applicationId, Pageable pageable) {
         getOwnedApplication(hrId, jobId, applicationId);
-        return toHistoryResponses(applicationId);
+        return toHistoryResponses(applicationId, pageable);
     }
 
     /**
      * Returns append-only status history for an administrator.
      *
      * @param applicationId application identifier
-     * @return ordered status history without candidate PII
+     * @param pageable requested page and page size
+     * @return ordered status-history page without candidate PII
      * @throws ResourceNotFoundException when the application does not exist
      */
     @Transactional(readOnly = true)
-    public List<ApplicationStatusHistoryResponse> getHistoryForAdmin(Long applicationId) {
+    public Page<ApplicationStatusHistoryResponse> getHistoryForAdmin(
+            Long applicationId, Pageable pageable) {
         applicationRepository
                 .findById(applicationId)
                 .orElseThrow(() -> new ResourceNotFoundException("Application", applicationId));
-        return toHistoryResponses(applicationId);
+        return toHistoryResponses(applicationId, pageable);
     }
 
     private ApplicationStatus updateStatus(
@@ -161,10 +165,10 @@ public class ApplicationStatusService {
                 .orElseThrow(() -> new ResourceNotFoundException("Application", applicationId));
     }
 
-    private List<ApplicationStatusHistoryResponse> toHistoryResponses(Long applicationId) {
+    private Page<ApplicationStatusHistoryResponse> toHistoryResponses(
+            Long applicationId, Pageable pageable) {
         return applicationStatusHistoryRepository
-                .findByApplication_IdOrderByCreatedAtAsc(applicationId)
-                .stream()
+                .findByApplication_IdOrderByCreatedAtAsc(applicationId, pageable)
                 .map(
                         history ->
                                 new ApplicationStatusHistoryResponse(
@@ -172,7 +176,6 @@ public class ApplicationStatusService {
                                         history.getFromStatus(),
                                         history.getToStatus(),
                                         history.getChangedBy().getId(),
-                                        history.getCreatedAt()))
-                .toList();
+                                        history.getCreatedAt()));
     }
 }

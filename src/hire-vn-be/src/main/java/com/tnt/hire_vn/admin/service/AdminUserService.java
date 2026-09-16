@@ -2,6 +2,7 @@ package com.tnt.hire_vn.admin.service;
 
 import com.tnt.hire_vn.admin.dto.AdminUserResponse;
 import com.tnt.hire_vn.admin.dto.CreateStaffUserRequest;
+import com.tnt.hire_vn.common.audit.service.AuditLogService;
 import com.tnt.hire_vn.common.exception.BadRequestException;
 import com.tnt.hire_vn.common.exception.ConflictException;
 import com.tnt.hire_vn.user.entity.User;
@@ -26,17 +27,19 @@ public class AdminUserService {
     private final UserRepository userRepository;
     private final UserProfileRepository userProfileRepository;
     private final PasswordEncoder passwordEncoder;
+    private final AuditLogService auditLogService;
 
     /**
-     * Creates an HR or interviewer staff account.
+     * Creates an HR or interviewer staff account and records the sensitive action.
      *
+     * @param adminId authenticated administrator identifier
      * @param request staff account creation data
      * @return created staff user response
      * @throws BadRequestException when the requested role is not allowed
      * @throws ConflictException when the email is already used
      */
     @Transactional
-    public AdminUserResponse createStaffUser(CreateStaffUserRequest request) {
+    public AdminUserResponse createStaffUser(Long adminId, CreateStaffUserRequest request) {
         validateStaffRole(request.role());
         String normalizedEmail = request.email().trim().toLowerCase();
 
@@ -55,6 +58,10 @@ public class AdminUserService {
         UserProfile userProfile =
                 UserProfile.builder().user(savedUser).fullName(request.fullName()).build();
         userProfileRepository.save(userProfile);
+
+        // BR-07: account creation is a sensitive admin action, but the audit payload excludes PII.
+        auditLogService.recordStaffUserCreation(
+                userRepository.getReferenceById(adminId), savedUser.getId());
         return new AdminUserResponse(
                 savedUser.getId(),
                 savedUser.getEmail(),
@@ -74,14 +81,19 @@ public class AdminUserService {
     }
 
     /**
-     * Returns users with their profile names for admin management.
+     * Returns users with their profile names for admin management and records PII access.
      *
+     * @param adminId authenticated administrator identifier
      * @param pageable pagination and sorting options
      * @return paged admin user responses
      */
-    @Transactional(readOnly = true)
-    public Page<AdminUserResponse> getUsers(Pageable pageable) {
+    @Transactional
+    public Page<AdminUserResponse> getUsers(Long adminId, Pageable pageable) {
         Page<User> userPage = userRepository.findAll(pageable);
+
+        // BR-07: the response includes account email and name, so record the authorized access.
+        auditLogService.recordAdminUsersView(
+                userRepository.getReferenceById(adminId), userPage.getNumberOfElements());
 
         if (userPage.isEmpty()) {
             return Page.empty(pageable);

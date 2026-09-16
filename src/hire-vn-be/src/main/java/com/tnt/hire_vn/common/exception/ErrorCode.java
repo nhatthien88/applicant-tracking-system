@@ -1,0 +1,16 @@
+package com.tnt.hire_vn.common.exception;
+
+public enum ErrorCode {
+    AUTHENTICATION_FAILED,
+    UNAUTHENTICATED,
+    ACCESS_DENIED,
+    RATE_LIMITED,
+    VALIDATION_FAILED,
+    PAYLOAD_TOO_LARGE,
+    REQUEST_MALFORMED,
+    CONFLICT,
+    RESOURCE_UPDATED,
+    RESOURCE_NOT_FOUND,
+    FORBIDDEN,
+    INTERNAL_ERROR
+}

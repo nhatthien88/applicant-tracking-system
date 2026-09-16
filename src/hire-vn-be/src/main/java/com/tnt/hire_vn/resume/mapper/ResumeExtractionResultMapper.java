@@ -5,6 +5,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.tnt.hire_vn.common.ai.resume.ResumeExtractionResult;
 import com.tnt.hire_vn.resume.entity.ParsedResume;
 import com.tnt.hire_vn.resume.entity.ResumeParseJob;
+import com.tnt.hire_vn.resume.service.ResumeTextSanitizer;
+import com.tnt.hire_vn.resume.service.SkillListNormalizer;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
@@ -13,6 +15,15 @@ import org.springframework.stereotype.Component;
 @Component
 public class ResumeExtractionResultMapper {
     private static final ObjectMapper JSON_MAPPER = new ObjectMapper();
+
+    private final ResumeTextSanitizer resumeTextSanitizer;
+    private final SkillListNormalizer skillListNormalizer;
+
+    public ResumeExtractionResultMapper(
+            ResumeTextSanitizer resumeTextSanitizer, SkillListNormalizer skillListNormalizer) {
+        this.resumeTextSanitizer = resumeTextSanitizer;
+        this.skillListNormalizer = skillListNormalizer;
+    }
 
     /**
      * Maps one AI extraction result to a parsed resume ready for persistence.
@@ -34,19 +45,31 @@ public class ResumeExtractionResultMapper {
         Objects.requireNonNull(extractionResult, "extractionResult must not be null");
         Objects.requireNonNull(extractedAt, "extractedAt must not be null");
 
-        // BR-02: Persist structured data and its AI trace from the same parsing job.
+        ResumeExtractionResult normalizedExtractionResult =
+                new ResumeExtractionResult(
+                        extractionResult.fullName(),
+                        extractionResult.email(),
+                        extractionResult.phoneNumber(),
+                        extractionResult.summary(),
+                        skillListNormalizer.normalizeExtractedSkills(extractionResult.skills()),
+                        extractionResult.experiences(),
+                        extractionResult.educations());
+
+        // BR-02 and BR-04: Persist atomic skills with the source trace from the same parsing job.
         return ParsedResume.builder()
                 .resume(parseJob.getResume())
                 .sourceParseJob(parseJob)
-                .fullName(valueOf(extractionResult.fullName()))
-                .email(valueOf(extractionResult.email()))
-                .phoneNumber(valueOf(extractionResult.phoneNumber()))
-                .summary(valueOf(extractionResult.summary()))
-                .skills(toJson(extractionResult.skills()))
-                .experiences(toJson(extractionResult.experiences()))
-                .educations(toJson(extractionResult.educations()))
-                .rawText(rawText)
-                .extractionResult(JSON_MAPPER.valueToTree(extractionResult))
+                .fullName(valueOf(normalizedExtractionResult.fullName()))
+                .email(valueOf(normalizedExtractionResult.email()))
+                .phoneNumber(valueOf(normalizedExtractionResult.phoneNumber()))
+                .summary(valueOf(normalizedExtractionResult.summary()))
+                .skills(toJson(normalizedExtractionResult.skills()))
+                .experiences(toJson(normalizedExtractionResult.experiences()))
+                .educations(toJson(normalizedExtractionResult.educations()))
+                .rawText(resumeTextSanitizer.sanitize(rawText))
+                .extractionResult(
+                        resumeTextSanitizer.sanitizeJson(
+                                JSON_MAPPER.valueToTree(normalizedExtractionResult)))
                 .extractionProvider(parseJob.getAiProvider())
                 .extractionModel(parseJob.getAiModel())
                 .promptVersion(parseJob.getPromptVersion())
@@ -55,10 +78,11 @@ public class ResumeExtractionResultMapper {
     }
 
     private String valueOf(ResumeExtractionResult.ExtractedField field) {
-        return field == null ? null : field.value();
+        return field == null ? null : resumeTextSanitizer.sanitize(field.value());
     }
 
     private JsonNode toJson(List<?> values) {
-        return JSON_MAPPER.valueToTree(values == null ? List.of() : values);
+        return resumeTextSanitizer.sanitizeJson(
+                JSON_MAPPER.valueToTree(values == null ? List.of() : values));
     }
 }

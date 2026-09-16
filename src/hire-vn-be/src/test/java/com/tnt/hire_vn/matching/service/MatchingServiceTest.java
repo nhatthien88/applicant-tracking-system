@@ -30,6 +30,7 @@ import com.tnt.hire_vn.resume.entity.ParsedResume;
 import com.tnt.hire_vn.resume.entity.Resume;
 import com.tnt.hire_vn.resume.enums.ReviewStatus;
 import com.tnt.hire_vn.resume.repository.ParsedResumeRepository;
+import com.tnt.hire_vn.resume.service.SkillListNormalizer;
 import com.tnt.hire_vn.user.entity.User;
 import com.tnt.hire_vn.user.enums.UserRole;
 import java.math.BigDecimal;
@@ -79,7 +80,7 @@ class MatchingServiceTest {
                         embeddingClient,
                         embeddingProperties,
                         contentBuilder,
-                        new MatchScoreCalculator(contentBuilder),
+                        new MatchScoreCalculator(contentBuilder, new SkillListNormalizer()),
                         matchingResultWriter,
                         auditLogService,
                         Clock.fixed(NOW, ZoneOffset.UTC));
