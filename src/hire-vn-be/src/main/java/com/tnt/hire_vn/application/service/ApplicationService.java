@@ -9,6 +9,7 @@ import com.tnt.hire_vn.common.exception.BadRequestException;
 import com.tnt.hire_vn.common.exception.ConflictException;
 import com.tnt.hire_vn.common.exception.ForbiddenActionException;
 import com.tnt.hire_vn.common.exception.ResourceNotFoundException;
+import com.tnt.hire_vn.common.persistence.UniqueConstraintViolationDetector;
 import com.tnt.hire_vn.job.entity.Job;
 import com.tnt.hire_vn.job.enums.JobStatus;
 import com.tnt.hire_vn.job.repository.JobRepository;
@@ -23,6 +24,7 @@ import com.tnt.hire_vn.user.enums.UserRole;
 import com.tnt.hire_vn.user.repository.UserProfileRepository;
 import com.tnt.hire_vn.user.repository.UserRepository;
 import java.io.InputStream;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -32,6 +34,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @RequiredArgsConstructor
 public class ApplicationService {
+    private static final Set<String> APPLICATION_JOB_CANDIDATE_CONSTRAINTS =
+            Set.of("uc_applications_job_candidate");
+
     private final ApplicationRepository applicationRepository;
     private final UserRepository userRepository;
     private final UserProfileRepository userProfileRepository;
@@ -87,7 +92,7 @@ public class ApplicationService {
         Application application =
                 Application.builder().candidate(candidate).job(job).resume(resume).build();
 
-        Application saveApplication = applicationRepository.save(application);
+        Application saveApplication = saveApplicationOrThrowDuplicate(application);
 
         return toApplicationDetailResponse(saveApplication);
     }
@@ -132,6 +137,18 @@ public class ApplicationService {
                 application.getReviewedAt(),
                 application.getCreatedAt(),
                 application.getUpdatedAt());
+    }
+
+    private Application saveApplicationOrThrowDuplicate(Application application) {
+        try {
+            return applicationRepository.saveAndFlush(application);
+        } catch (org.springframework.dao.DataIntegrityViolationException exception) {
+            if (UniqueConstraintViolationDetector.isExpectedUniqueViolation(
+                    exception, APPLICATION_JOB_CANDIDATE_CONSTRAINTS)) {
+                throw new ConflictException("Candidate has already applied to this job");
+            }
+            throw exception;
+        }
     }
 
     /**

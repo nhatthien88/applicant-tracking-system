@@ -19,12 +19,15 @@ import com.tnt.hire_vn.user.entity.UserProfile;
 import com.tnt.hire_vn.user.enums.UserRole;
 import com.tnt.hire_vn.user.repository.UserProfileRepository;
 import com.tnt.hire_vn.user.repository.UserRepository;
+import java.sql.SQLException;
+import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -63,7 +66,7 @@ class AuthServiceTest {
 
         when(userRepository.existsByEmail(CANDIDATE_EMAIL)).thenReturn(false);
         when(passwordEncoder.encode(RAW_PASSWORD)).thenReturn(ENCODED_PASSWORD);
-        when(userRepository.save(any(User.class)))
+        when(userRepository.saveAndFlush(any(User.class)))
                 .thenAnswer(
                         invocation -> {
                             User savedUser = invocation.getArgument(0);
@@ -78,7 +81,7 @@ class AuthServiceTest {
 
         // Assert
         ArgumentCaptor<User> userCaptor = ArgumentCaptor.forClass(User.class);
-        verify(userRepository).save(userCaptor.capture());
+        verify(userRepository).saveAndFlush(userCaptor.capture());
 
         User savedUser = userCaptor.getValue();
         assertEquals(CANDIDATE_EMAIL, savedUser.getEmail());
@@ -120,7 +123,7 @@ class AuthServiceTest {
         // Assert
         assertEquals("Email already exists: " + CANDIDATE_EMAIL, exception.getMessage());
         verify(userRepository).existsByEmail(CANDIDATE_EMAIL);
-        verify(userRepository, never()).save(any(User.class));
+        verify(userRepository, never()).saveAndFlush(any(User.class));
         verifyNoInteractions(
                 passwordEncoder,
                 userProfileRepository,
@@ -128,6 +131,46 @@ class AuthServiceTest {
                 jwtProperties,
                 authenticationManager,
                 loginRateLimitService);
+    }
+
+    @Test
+    void register_whenUsersEmailConstraintLosesRace_shouldThrowExistingConflictException() {
+        RegisterRequest request =
+                new RegisterRequest(
+                        REGISTER_FULL_NAME_INPUT, " Candidate@Example.com ", RAW_PASSWORD);
+        DataIntegrityViolationException duplicateException =
+                uniqueConstraintException("uc_users_email");
+
+        when(userRepository.existsByEmail(CANDIDATE_EMAIL)).thenReturn(false);
+        when(passwordEncoder.encode(RAW_PASSWORD)).thenReturn(ENCODED_PASSWORD);
+        when(userRepository.saveAndFlush(any(User.class))).thenThrow(duplicateException);
+
+        ConflictException exception =
+                assertThrows(ConflictException.class, () -> authService.register(request));
+
+        assertEquals("Email already exists: " + CANDIDATE_EMAIL, exception.getMessage());
+        verify(userRepository).saveAndFlush(any(User.class));
+        verifyNoInteractions(userProfileRepository, jwtService, jwtProperties);
+    }
+
+    @Test
+    void register_whenIntegrityFailureIsNotKnownDuplicate_shouldRethrowIt() {
+        RegisterRequest request =
+                new RegisterRequest(
+                        REGISTER_FULL_NAME_INPUT, " Candidate@Example.com ", RAW_PASSWORD);
+        DataIntegrityViolationException integrityException =
+                uniqueConstraintException("unexpected_unique_constraint");
+
+        when(userRepository.existsByEmail(CANDIDATE_EMAIL)).thenReturn(false);
+        when(passwordEncoder.encode(RAW_PASSWORD)).thenReturn(ENCODED_PASSWORD);
+        when(userRepository.saveAndFlush(any(User.class))).thenThrow(integrityException);
+
+        DataIntegrityViolationException exception =
+                assertThrows(
+                        DataIntegrityViolationException.class, () -> authService.register(request));
+
+        assertSame(integrityException, exception);
+        verifyNoInteractions(userProfileRepository, jwtService, jwtProperties);
     }
 
     @Test
@@ -194,5 +237,12 @@ class AuthServiceTest {
         verify(loginRateLimitService).recordFailure(CANDIDATE_EMAIL);
         verify(loginRateLimitService, never()).reset(CANDIDATE_EMAIL);
         verifyNoInteractions(jwtService, jwtProperties);
+    }
+
+    private DataIntegrityViolationException uniqueConstraintException(String constraintName) {
+        return new DataIntegrityViolationException(
+                "duplicate",
+                new ConstraintViolationException(
+                        "duplicate", new SQLException("duplicate", "23505"), constraintName));
     }
 }

@@ -31,15 +31,18 @@ import com.tnt.hire_vn.user.repository.UserProfileRepository;
 import com.tnt.hire_vn.user.repository.UserRepository;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -273,7 +276,7 @@ public class ApplicationServiceTest {
         when(applicationRepository.existsByJob_IdAndCandidate_Id(jobId, candidateId))
                 .thenReturn(false);
         when(userRepository.findById(candidateId)).thenReturn(Optional.of(candidate));
-        when(applicationRepository.save(any(Application.class)))
+        when(applicationRepository.saveAndFlush(any(Application.class)))
                 .thenAnswer(
                         invocation -> {
                             Application application = invocation.getArgument(0);
@@ -290,7 +293,7 @@ public class ApplicationServiceTest {
 
         // Assert
         ArgumentCaptor<Application> applicationCaptor = ArgumentCaptor.forClass(Application.class);
-        verify(applicationRepository).save(applicationCaptor.capture());
+        verify(applicationRepository).saveAndFlush(applicationCaptor.capture());
 
         Application savedApplication = applicationCaptor.getValue();
         assertEquals(candidate, savedApplication.getCandidate());
@@ -339,6 +342,35 @@ public class ApplicationServiceTest {
         verify(applicationRepository).existsByJob_IdAndCandidate_Id(jobId, candidateId);
         verify(applicationRepository, never()).save(any(Application.class));
         verifyNoInteractions(userRepository, userProfileRepository, parsedResumeRepository);
+    }
+
+    @Test
+    void applyJob_whenJobCandidateConstraintLosesRace_shouldThrowExistingConflictException() {
+        Long candidateId = 1L;
+        Long jobId = 10L;
+        Long resumeId = 100L;
+        User candidate = createCandidate(candidateId, true);
+        Job openJob = createJob(jobId, JobStatus.OPEN);
+        Resume resume = createResume(resumeId, candidate);
+
+        when(jobRepository.findById(jobId)).thenReturn(Optional.of(openJob));
+        when(resumeRepository.findByIdAndCandidate_IdAndDeletedAtIsNull(resumeId, candidateId))
+                .thenReturn(Optional.of(resume));
+        when(applicationRepository.existsByJob_IdAndCandidate_Id(jobId, candidateId))
+                .thenReturn(false);
+        when(userRepository.findById(candidateId)).thenReturn(Optional.of(candidate));
+        when(applicationRepository.saveAndFlush(any(Application.class)))
+                .thenThrow(uniqueConstraintException("uc_applications_job_candidate"));
+
+        ConflictException exception =
+                assertThrows(
+                        ConflictException.class,
+                        () ->
+                                applicationService.applyJob(
+                                        candidateId, jobId, new ApplyJobRequest(resumeId)));
+
+        assertEquals("Candidate has already applied to this job", exception.getMessage());
+        verify(applicationRepository).saveAndFlush(any(Application.class));
     }
 
     @Test
@@ -615,5 +647,12 @@ public class ApplicationServiceTest {
         // Assert
         assertEquals("Application not found with id: 1000", exception.getMessage());
         verifyNoInteractions(storageService, auditLogService);
+    }
+
+    private DataIntegrityViolationException uniqueConstraintException(String constraintName) {
+        return new DataIntegrityViolationException(
+                "duplicate",
+                new ConstraintViolationException(
+                        "duplicate", new SQLException("duplicate", "23505"), constraintName));
     }
 }

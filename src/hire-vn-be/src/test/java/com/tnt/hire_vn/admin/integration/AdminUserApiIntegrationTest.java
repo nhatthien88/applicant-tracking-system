@@ -95,6 +95,43 @@ class AdminUserApiIntegrationTest extends AbstractPostgresIntegrationTest {
         assertEquals("{}", auditLog.getMetadata().toString());
     }
 
+    @Test
+    void createStaffUser_withDuplicateEmail_shouldReturnExistingConflictContract()
+            throws Exception {
+        User admin = createUser("admin.duplicate@example.com", "Demo Admin", UserRole.ADMIN);
+        String duplicateEmail = "duplicate.staff@example.com";
+
+        createStaffUser(admin, duplicateEmail).andExpect(status().isCreated());
+
+        createStaffUser(admin, duplicateEmail)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status").value(409))
+                .andExpect(jsonPath("$.error.code").value("CONFLICT"))
+                .andExpect(
+                        jsonPath("$.error.message")
+                                .value("Email already exists: " + duplicateEmail));
+
+        assertEquals(2, userRepository.count());
+    }
+
+    private org.springframework.test.web.servlet.ResultActions createStaffUser(
+            User admin, String email) throws Exception {
+        return mockMvc.perform(
+                post(USERS_PATH)
+                        .header(HttpHeaders.AUTHORIZATION, bearerTokenFor(admin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(
+                                """
+                                {
+                                  "fullName": "Demo HR",
+                                  "email": "%s",
+                                  "password": "Password123!",
+                                  "role": "HR"
+                                }
+                                """
+                                        .formatted(email)));
+    }
+
     private User createUser(String email, String fullName, UserRole role) {
         User user =
                 userRepository.save(
