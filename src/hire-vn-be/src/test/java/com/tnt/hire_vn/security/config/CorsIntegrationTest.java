@@ -1,5 +1,6 @@
 package com.tnt.hire_vn.security.config;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -28,8 +29,19 @@ class CorsIntegrationTest extends AbstractPostgresIntegrationTest {
                                         HttpHeaders.ACCESS_CONTROL_REQUEST_HEADERS,
                                         HttpHeaders.AUTHORIZATION + "," + HttpHeaders.CONTENT_TYPE))
                 .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, ALLOWED_ORIGIN))
                 .andExpect(
-                        header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, ALLOWED_ORIGIN));
+                        header().string(
+                                        HttpHeaders.ACCESS_CONTROL_ALLOW_METHODS,
+                                        containsString("POST")))
+                .andExpect(
+                        header().string(
+                                        HttpHeaders.ACCESS_CONTROL_ALLOW_HEADERS,
+                                        containsString(HttpHeaders.AUTHORIZATION)))
+                .andExpect(
+                        header().string(
+                                        HttpHeaders.ACCESS_CONTROL_ALLOW_HEADERS,
+                                        containsString(HttpHeaders.CONTENT_TYPE)));
     }
 
     @Test
@@ -38,6 +50,7 @@ class CorsIntegrationTest extends AbstractPostgresIntegrationTest {
                         options(CANDIDATE_RESUMES_PATH)
                                 .header(HttpHeaders.ORIGIN, REJECTED_ORIGIN)
                                 .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "POST"))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isForbidden())
+                .andExpect(header().doesNotExist(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN));
     }
 }

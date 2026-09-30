@@ -155,3 +155,29 @@ Kỹ thuật: phân vùng tương đương, ownership và trạng thái review. 
 | Kết quả mong đợi | H2 nhận HTTP `404`; C nhận HTTP `403`; không đọc storage và không có audit `RESUME_VIEWED`. |
 | Kết quả thực tế | `ApplicationApiIntegrationTest.getApplicationResume_withAnotherHrToken_shouldReturnNotFoundWithoutStorageOrAudit` và candidate-token test pass. |
 | Trạng thái | Pass — Round 2, 2026-09-12. |
+
+## TC-RES-012 — CV 2 MB và đúng 5 MB được nhận ở HTTP multipart layer
+
+| Trường | Nội dung |
+| --- | --- |
+| Mã TC | TC-RES-012 |
+| Chức năng / UC | UC upload CV; BR-02; multipart boundary |
+| Mục tiêu | Khóa regression CV khoảng 2 MB bị từ chối, đồng thời xác nhận chính xác giới hạn business 5 MB là hợp lệ. |
+| Tiền điều kiện | Candidate C đăng nhập, chưa có resume active; embedded servlet server chạy với `max-file-size=5MB`, `max-request-size=6MB`; parse worker tắt. |
+| Dữ liệu đầu vào | HTTP multipart thật tới `POST /api/v1/candidate/resumes`; file PDF lần lượt 2 MiB và 5 MiB. |
+| Kết quả mong đợi | Mỗi request trả HTTP `201`; một resume và một parse job được tạo; storage upload nhận đúng số byte file. |
+| Kết quả thực tế | `ResumeMultipartUploadIntegrationTest.uploadResume_withTwoMbPdf_shouldBeAccepted` và `uploadResume_withExactlyFiveMbPdf_shouldBeAccepted` pass. |
+| Trạng thái | Pass — Round 5, 2026-09-19. |
+
+## TC-RES-013 — CV lớn hơn 5 MB bị chặn trước storage và DB
+
+| Trường | Nội dung |
+| --- | --- |
+| Mã TC | TC-RES-013 |
+| Chức năng / UC | UC upload CV; multipart size limit; error handling |
+| Mục tiêu | Xác nhận servlet multipart parser từ chối file vượt 5 MB bằng response có chủ đích, không rơi về `500 Unexpected error`. |
+| Tiền điều kiện | Candidate C đăng nhập; embedded servlet server chạy với limit 5 MiB/6 MiB; parse worker tắt. |
+| Dữ liệu đầu vào | HTTP multipart thật tới `POST /api/v1/candidate/resumes`; PDF 5 MiB + 1 byte. |
+| Kết quả mong đợi | HTTP `413`; `error.code=PAYLOAD_TOO_LARGE`, message `Resume file must not exceed 5MB`, path endpoint upload; không có resume, parse job hoặc storage upload. |
+| Kết quả thực tế | `ResumeMultipartUploadIntegrationTest.uploadResume_withFileLargerThanFiveMb_shouldReturnPayloadTooLarge` pass. |
+| Trạng thái | Pass — Round 5, 2026-09-19. |

@@ -170,6 +170,95 @@ class ResumeReviewApiIntegrationTest extends AbstractPostgresIntegrationTest {
         assertEquals(0, auditLogRepository.count());
     }
 
+    @Test
+    void reviewParsedResume_withWrongVersionType_shouldReturnMalformedRequestWithoutSideEffects()
+            throws Exception {
+        User hr = createUser("hr.review-wrong-version@example.com", UserRole.HR);
+        User candidate =
+                createUser("candidate.review-wrong-version@example.com", UserRole.CANDIDATE);
+        Job job = createJob(hr, "Backend Engineer");
+        Resume resume = createResume(candidate);
+        Application application = createApplication(candidate, job, resume);
+        ParsedResume parsedResume = createParsedResume(resume);
+
+        mockMvc.perform(
+                        patch(REVIEW_PATH, job.getId(), application.getId())
+                                .header(HttpHeaders.AUTHORIZATION, bearerTokenFor(hr))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"version\":\"not-a-number\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("REQUEST_MALFORMED"));
+
+        assertReviewWasNotProcessed(parsedResume);
+    }
+
+    @Test
+    void reviewParsedResume_withMalformedJson_shouldReturnMalformedRequestWithoutSideEffects()
+            throws Exception {
+        User hr = createUser("hr.review-malformed@example.com", UserRole.HR);
+        User candidate = createUser("candidate.review-malformed@example.com", UserRole.CANDIDATE);
+        Job job = createJob(hr, "Backend Engineer");
+        Resume resume = createResume(candidate);
+        Application application = createApplication(candidate, job, resume);
+        ParsedResume parsedResume = createParsedResume(resume);
+
+        mockMvc.perform(
+                        patch(REVIEW_PATH, job.getId(), application.getId())
+                                .header(HttpHeaders.AUTHORIZATION, bearerTokenFor(hr))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"version\":"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("REQUEST_MALFORMED"));
+
+        assertReviewWasNotProcessed(parsedResume);
+    }
+
+    @Test
+    void reviewParsedResume_withPhoneNumberLongerThanDatabaseColumn_shouldFailValidation()
+            throws Exception {
+        User hr = createUser("hr.review-phone-length@example.com", UserRole.HR);
+        User candidate =
+                createUser("candidate.review-phone-length@example.com", UserRole.CANDIDATE);
+        Job job = createJob(hr, "Backend Engineer");
+        Resume resume = createResume(candidate);
+        Application application = createApplication(candidate, job, resume);
+        ParsedResume parsedResume = createParsedResume(resume);
+
+        mockMvc.perform(
+                        patch(REVIEW_PATH, job.getId(), application.getId())
+                                .header(HttpHeaders.AUTHORIZATION, bearerTokenFor(hr))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        reviewRequest(0)
+                                                .replace("0901234567", "123456789012345678901")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.error.details[0].field").value("phoneNumber"));
+
+        assertReviewWasNotProcessed(parsedResume);
+    }
+
+    @Test
+    void reviewParsedResume_withNonNumericPathVariable_shouldFailValidationWithoutSideEffects()
+            throws Exception {
+        User hr = createUser("hr.review-path-type@example.com", UserRole.HR);
+        User candidate = createUser("candidate.review-path-type@example.com", UserRole.CANDIDATE);
+        Job job = createJob(hr, "Backend Engineer");
+        Resume resume = createResume(candidate);
+        Application application = createApplication(candidate, job, resume);
+        ParsedResume parsedResume = createParsedResume(resume);
+
+        mockMvc.perform(
+                        patch(REVIEW_PATH, "not-a-number", application.getId())
+                                .header(HttpHeaders.AUTHORIZATION, bearerTokenFor(hr))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(reviewRequest(0)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
+
+        assertReviewWasNotProcessed(parsedResume);
+    }
+
     private User createUser(String email, UserRole role) {
         return userRepository.save(
                 User.builder()
@@ -231,6 +320,15 @@ class ResumeReviewApiIntegrationTest extends AbstractPostgresIntegrationTest {
                         .extractedAt(Instant.parse("2026-09-04T09:00:00Z"))
                         .reviewStatus(ReviewStatus.PENDING_REVIEW)
                         .build());
+    }
+
+    private void assertReviewWasNotProcessed(ParsedResume parsedResume) {
+        ParsedResume savedResume =
+                parsedResumeRepository.findById(parsedResume.getId()).orElseThrow();
+        assertEquals(ReviewStatus.PENDING_REVIEW, savedResume.getReviewStatus());
+        assertEquals("0901234567", savedResume.getPhoneNumber());
+        assertEquals(0, matchingRecalculationJobRepository.count());
+        assertEquals(0, auditLogRepository.count());
     }
 
     private String bearerTokenFor(User user) {
