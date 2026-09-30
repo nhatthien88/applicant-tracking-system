@@ -19,8 +19,9 @@ import org.springframework.stereotype.Component;
 public class MatchScoreCalculator {
 
     private static final BigDecimal ONE_HUNDRED = BigDecimal.valueOf(100);
-    private static final Pattern YEARS_PATTERN = Pattern.compile(
-            "(\\d+(?:[.,]\\d+)?)\\s*\\+?\\s*(?:years?|năm)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern YEARS_PATTERN =
+            Pattern.compile(
+                    "(\\d+(?:[.,]\\d+)?)\\s*\\+?\\s*(?:years?|năm)", Pattern.CASE_INSENSITIVE);
     private final MatchingContentBuilder contentBuilder;
     private final SkillListNormalizer skillListNormalizer;
     private final SkillMatcher skillMatcher;
@@ -42,17 +43,21 @@ public class MatchScoreCalculator {
         BigDecimal semanticScore = toPercentage(semanticSimilarity);
         Set<String> requiredSkills = skillMatcher.findSkills(job.getRequirements());
         Set<String> resumeSkills = normalizeSkills(parsedResume);
-        List<String> matchedSkills = requiredSkills.stream().filter(resumeSkills::contains).sorted().toList();
-        List<String> missingSkills = requiredSkills.stream()
-                .filter(skill -> !resumeSkills.contains(skill))
-                .sorted()
-                .toList();
-        BigDecimal skillsScore = requiredSkills.isEmpty()
-                ? semanticScore
-                : score(matchedSkills.size(), requiredSkills.size());
+        List<String> matchedSkills =
+                requiredSkills.stream().filter(resumeSkills::contains).sorted().toList();
+        List<String> missingSkills =
+                requiredSkills.stream()
+                        .filter(skill -> !resumeSkills.contains(skill))
+                        .sorted()
+                        .toList();
+        BigDecimal skillsScore =
+                requiredSkills.isEmpty()
+                        ? semanticScore
+                        : score(matchedSkills.size(), requiredSkills.size());
         ComponentScore experience = calculateExperienceScore(job, parsedResume, semanticScore);
         ComponentScore education = calculateEducationScore(job, parsedResume, semanticScore);
-        BigDecimal overallScore = weightedScore(skillsScore, experience.score(), education.score(), config);
+        BigDecimal overallScore =
+                weightedScore(skillsScore, experience.score(), education.score(), config);
         Map<String, Object> explanation = new HashMap<>();
         explanation.put("semanticSimilarityScore", semanticScore);
         explanation.put("scoringVersion", "v1");
@@ -86,13 +91,15 @@ public class MatchScoreCalculator {
         if (requiredYears == null) {
             return ComponentScore.semanticFallback(semanticScore);
         }
-        BigDecimal candidateYears = experienceDurationCalculator.calculateYears(parsedResume.getExperiences());
-        BigDecimal score = candidateYears == null
-                ? BigDecimal.ZERO
-                : candidateYears
-                        .multiply(ONE_HUNDRED)
-                        .divide(requiredYears, 2, RoundingMode.HALF_UP)
-                        .min(ONE_HUNDRED);
+        BigDecimal candidateYears =
+                experienceDurationCalculator.calculateYears(parsedResume.getExperiences());
+        BigDecimal score =
+                candidateYears == null
+                        ? BigDecimal.ZERO
+                        : candidateYears
+                                .multiply(ONE_HUNDRED)
+                                .divide(requiredYears, 2, RoundingMode.HALF_UP)
+                                .min(ONE_HUNDRED);
         return new ComponentScore(score, false, requiredYears, candidateYears);
     }
 
@@ -102,15 +109,17 @@ public class MatchScoreCalculator {
         if (requiredLevel < 0) {
             return ComponentScore.semanticFallback(semanticScore);
         }
-        int candidateLevel = educationLevel(
-                String.join(
-                        "\n", contentBuilder.collectText(parsedResume.getEducations())));
-        BigDecimal score = candidateLevel < 0
-                ? BigDecimal.ZERO
-                : BigDecimal.valueOf(candidateLevel)
-                        .multiply(ONE_HUNDRED)
-                        .divide(BigDecimal.valueOf(requiredLevel), 2, RoundingMode.HALF_UP)
-                        .min(ONE_HUNDRED);
+        int candidateLevel =
+                educationLevel(
+                        String.join(
+                                "\n", contentBuilder.collectText(parsedResume.getEducations())));
+        BigDecimal score =
+                candidateLevel < 0
+                        ? BigDecimal.ZERO
+                        : BigDecimal.valueOf(candidateLevel)
+                                .multiply(ONE_HUNDRED)
+                                .divide(BigDecimal.valueOf(requiredLevel), 2, RoundingMode.HALF_UP)
+                                .min(ONE_HUNDRED);
         return new ComponentScore(
                 score,
                 false,
@@ -199,8 +208,7 @@ public class MatchScoreCalculator {
             MatchCategory category,
             List<String> matchedSkills,
             List<String> missingSkills,
-            Map<String, Object> explanation) {
-    }
+            Map<String, Object> explanation) {}
 
     private record ComponentScore(
             BigDecimal score,
