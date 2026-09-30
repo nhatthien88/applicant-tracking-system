@@ -62,6 +62,7 @@ CREATE TABLE `applications` (
   `job_id` BIGINT NOT NULL,
   `resume_id` BIGINT NOT NULL,
   `status` VARCHAR(20) DEFAULT 'PENDING' NOT NULL,
+  `version` BIGINT DEFAULT 0 NOT NULL,
   `reviewed_by` BIGINT,
   `reviewed_at` DATETIME,
   PRIMARY KEY (`id`),

@@ -83,3 +83,29 @@ Alias lịch sử: `AS-01..07`. Mã chuẩn hiện hành: `TC-APP-007..012`. K�
 | Kết quả mong đợi | HR khác nhận `404`, candidate nhận `403`, Admin nhận trang history `200` mà không có PII contact. |
 | Kết quả thực tế | `ApplicationStatusApiIntegrationTest.getStatusHistory_shouldEnforceRoleAndJobOwnership` pass. |
 | Trạng thái | Pass — Round 2, 2026-09-06. |
+
+## TC-APP-013 — ACCEPTED và REJECTED là trạng thái kết thúc
+
+| Trường | Nội dung |
+| --- | --- |
+| Mã TC | TC-APP-013 |
+| Chức năng / UC | UC HR/Admin ra quyết định; BR-08 |
+| Mục tiêu | Không cho HR hoặc Admin chuyển một application đã `ACCEPTED`/`REJECTED` sang trạng thái khác. |
+| Tiền điều kiện | CV của application là `REVIEWED`; application đã được chuyển từ `PENDING` sang `ACCEPTED` hoặc `REJECTED`. |
+| Dữ liệu đầu vào | HR gọi `ACCEPTED→REJECTED`; Admin gọi `REJECTED→ACCEPTED` (các chuyển tiếp sang `PENDING` cũng phải bị chặn). |
+| Kết quả mong đợi | HTTP `400`; status, `reviewedBy`, `reviewedAt` trong DB không đổi; không tạo history/audit mới. |
+| Kết quả thực tế | `ApplicationStatusServiceTest` kiểm bốn transition terminal; `ApplicationStatusApiIntegrationTest` kiểm cả endpoint HR và Admin. |
+| Trạng thái | Pass — Round 3, 2026-09-19. |
+
+## TC-APP-014 — Quyết định đồng thời chỉ giữ một transition thực
+
+| Trường | Nội dung |
+| --- | --- |
+| Mã TC | TC-APP-014 |
+| Chức năng / UC | UC HR ra quyết định; BR-08; optimistic locking |
+| Mục tiêu | Nhiều transaction cùng đọc `PENDING` chỉ được commit một quyết định và không tạo history/audit dựa trên snapshot cũ. |
+| Tiền điều kiện | Application có CV `REVIEWED`, đang `PENDING`, `version = 0`. |
+| Dữ liệu đầu vào | Ba transaction cùng load application trước khi flush; hai request HR gần đồng thời gửi `ACCEPTED` và `REJECTED`. |
+| Kết quả mong đợi | Chỉ một update commit (`version = 1`); stale writer nhận optimistic-lock conflict; status cuối là `ACCEPTED` hoặc `REJECTED`; đúng một history `PENDING→status cuối` và một audit `APPLICATION_STATUS_CHANGED`; không có history từ trạng thái chưa từng tồn tại. |
+| Kết quả thực tế | `ApplicationStatusApiIntegrationTest` kiểm transaction stale deterministic và race qua API, bao gồm invariant DB của history/audit. |
+| Trạng thái | Pass — Round 4, 2026-09-19. |

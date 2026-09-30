@@ -124,6 +124,11 @@ public class ApplicationStatusService {
         if (previousStatus == requestedStatus) {
             return previousStatus;
         }
+        if (!isAllowedStatusTransition(previousStatus, requestedStatus)) {
+            throw new BadRequestException(
+                    "Application status cannot change from %s to %s"
+                            .formatted(previousStatus, requestedStatus));
+        }
 
         Instant changedAt = clock.instant();
         // BR-08: only an authorized HR owner or administrator can change an application
@@ -131,7 +136,7 @@ public class ApplicationStatusService {
         application.setStatus(requestedStatus);
         application.setReviewedBy(actor);
         application.setReviewedAt(changedAt);
-        applicationRepository.save(application);
+        applicationRepository.saveAndFlush(application);
 
         applicationStatusHistoryRepository.save(
                 ApplicationStatusHistory.builder()
@@ -143,6 +148,16 @@ public class ApplicationStatusService {
         auditLogService.recordApplicationStatusChange(
                 actor, application.getId(), previousStatus, requestedStatus, changedAt);
         return requestedStatus;
+    }
+
+    private boolean isAllowedStatusTransition(
+            ApplicationStatus currentStatus, ApplicationStatus requestedStatus) {
+        return switch (currentStatus) {
+            case PENDING ->
+                    requestedStatus == ApplicationStatus.ACCEPTED
+                            || requestedStatus == ApplicationStatus.REJECTED;
+            case ACCEPTED, REJECTED -> false;
+        };
     }
 
     private void requireReviewedResume(Application application) {

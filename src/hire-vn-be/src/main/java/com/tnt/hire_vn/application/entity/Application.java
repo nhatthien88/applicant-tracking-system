@@ -37,6 +37,10 @@ public class Application extends BaseEntity {
     @Column(name = "status", nullable = false, length = 20)
     private ApplicationStatus status = ApplicationStatus.PENDING;
 
+    @Version
+    @Column(name = "version", nullable = false)
+    private Long version;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "reviewed_by")
     private User reviewedBy;
