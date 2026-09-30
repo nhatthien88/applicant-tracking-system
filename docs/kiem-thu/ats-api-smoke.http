@@ -1,32 +1,262 @@
-@baseUrl = http://localhost:8080
-@candidateToken = REPLACE_WITH_DEMO_CANDIDATE_TOKEN
-@hrToken = REPLACE_WITH_DEMO_HR_TOKEN
-@jobId = REPLACE_WITH_JOB_ID
-@resumeId = REPLACE_WITH_RESUME_ID
+# ATS API smoke — chạy thủ công từng request
+#
+# CÁCH DÙNG
+# - Cú pháp request/multipart theo REST Client (.http):
+#   https://github.com/Huachao/vscode-restclient#request-body
+# - Chạy từng request theo số thứ tự; các bước có điều kiện phải đọc trước khi gửi.
+#   Không dùng Run All: file có request thử lỗi, retry và dọn dữ liệu tùy chọn.
+# - Thay REPLACE_WITH_* bằng giá trị local/response. ID và version là số, không thêm
+#   dấu ngoặc kép. File không tự copy response vào biến và không tự polling.
+# - Dùng tài khoản và CV demo; không commit password local, token hoặc dữ liệu thật.
+# - Backend/DB, storage và Gemini phải được cấu hình để chạy hết luồng AI.
+#   Health UP chỉ xác nhận health endpoint, không xác nhận upload/AI đã hoạt động.
+# - Trước bước 06, sửa trực tiếp dòng "< ./REPLACE_WITH_DEMO_RESUME.pdf" thành đường
+#   dẫn PDF demo trên máy. Có thể dùng đường dẫn tuyệt đối; giữ nguyên "< ".
+#   PDF phải hợp lệ, có text đọc được, <= 5 MiB; đây là file đầu vào do người chạy chọn.
+#
+# CHẠY LẠI
+# - Dùng login nếu candidate đã tồn tại; không đăng ký lại cùng email.
+# - Tạo job mới cho mỗi lượt đầy đủ: candidate chỉ được ứng tuyển một lần/job.
+# - Candidate có tối đa 3 CV active. Có thể dùng lại resumeId active để bỏ qua upload
+#   khi chỉ kiểm phần sau; muốn kiểm lại parse thì upload CV mới và cần còn slot.
+# - Dùng lại CV REVIEWED vẫn phải GET version hiện tại trước khi review lại.
+# - ACCEPTED/REJECTED là trạng thái kết thúc; muốn thử quyết định khác dùng application mới.
+#
+# ĐÁNH GIÁ KẾT QUẢ
+# - "Mong đợi" là tiêu chí kiểm tra, chưa phải bằng chứng Pass.
+# - Với bước chờ, gửi lại GET sau 5–10 giây; đề xuất dừng kiểm tra sau 2 phút.
+#   Đây là mốc kiểm tra thủ công, không phải SLA: QUEUED lâu có thể do budget/backlog.
+#   Nếu FAILED hoặc quá thời gian chờ: ghi trạng thái/errorCode có sẵn và xem log local;
+#   chưa kết luận Pass phần AI, không chạy tiếp bước phụ thuộc.
+# - GET danh sách trả data/page/pageSize/total; request page=0 tương ứng response page=1.
+# - Để lưu bằng chứng, ghi thời điểm, bước, HTTP status và kết quả kiểm; không chụp token.
 
-### Register a demo candidate
-# Expected: HTTP 201; body includes userId, role=CANDIDATE, accessToken, tokenType=Bearer, expiresIn.
+@baseUrl = http://localhost:8080
+@candidateEmail = candidate.smoke@example.test
+@candidatePassword = REPLACE_WITH_LOCAL_DEMO_CANDIDATE_PASSWORD
+@hrEmail = hr.demo@example.test
+@hrPassword = REPLACE_WITH_LOCAL_DEMO_HR_PASSWORD
+@candidateToken = REPLACE_WITH_CANDIDATE_ACCESS_TOKEN
+@hrToken = REPLACE_WITH_HR_ACCESS_TOKEN
+@jobId = REPLACE_WITH_JOB_ID
+@jobVersion = REPLACE_WITH_CURRENT_JOB_VERSION
+@resumeId = REPLACE_WITH_OWNED_RESUME_ID
+@applicationId = REPLACE_WITH_APPLICATION_ID
+@parsedResumeVersion = REPLACE_WITH_CURRENT_PARSED_RESUME_VERSION
+@matchingJobId = REPLACE_WITH_MATCHING_RECALCULATION_JOB_ID
+
+# Chỉ cần điền khi chạy phần tùy chọn.
+@otherHrToken = REPLACE_WITH_OTHER_HR_ACCESS_TOKEN
+@staleJobVersion = REPLACE_WITH_PREVIOUS_JOB_VERSION
+@staleParsedResumeVersion = REPLACE_WITH_PREVIOUS_PARSED_RESUME_VERSION
+@cleanupResumeId = REPLACE_WITH_DEMO_RESUME_ID_TO_SOFT_DELETE
+
+### 00 — Kiểm tra backend
+# Mong đợi: HTTP 200; status=UP.
+GET {{baseUrl}}/actuator/health
+
+### 01 — Khởi tạo candidate demo nếu chưa có — TC-AUTH-001
+# Tùy chọn: bỏ qua nếu đã có tài khoản; sửa candidateEmail/password ở đầu file.
+# Password đăng ký dài 8–72 ký tự; dùng giá trị demo phù hợp DTO.
+# Mong đợi: HTTP 201; role=CANDIDATE, userId, accessToken, tokenType=Bearer, expiresIn.
+# Email đã tồn tại trả 409; dùng login ở bước 03 thay vì coi là đăng ký thành công.
 POST {{baseUrl}}/api/v1/auth/register
 Content-Type: application/json
 
 {
   "fullName": "Demo Candidate",
-  "email": "demo.candidate@example.com",
-  "password": "Password123!"
+  "email": "{{candidateEmail}}",
+  "password": "{{candidatePassword}}"
 }
 
-### Login and initialize an authenticated frontend session
-# Expected: HTTP 200; body includes the same five AuthResponse fields as registration.
+### 02 — Đăng nhập HR demo
+# Điều kiện: HR đã được bootstrap/tạo trước; sửa hrEmail/password theo cấu hình local.
+# Mong đợi: HTTP 200; role=HR, userId, accessToken, tokenType=Bearer, expiresIn.
+# Lưu: copy accessToken vào hrToken.
 POST {{baseUrl}}/api/v1/auth/login
 Content-Type: application/json
 
 {
-  "email": "demo.candidate@example.com",
-  "password": "Password123!"
+  "email": "{{hrEmail}}",
+  "password": "{{hrPassword}}"
 }
 
-### Validation error contract
-# Expected: HTTP 400 with error.code=VALIDATION_FAILED, error.message and error.details.
+### 03 — Đăng nhập candidate — TC-AUTH-005
+# Mong đợi: HTTP 200; role=CANDIDATE, userId, accessToken, tokenType=Bearer, expiresIn.
+# Lưu: copy accessToken vào candidateToken; ghi lại userId để đối chiếu application/ranking.
+POST {{baseUrl}}/api/v1/auth/login
+Content-Type: application/json
+
+{
+  "email": "{{candidateEmail}}",
+  "password": "{{candidatePassword}}"
+}
+
+### 04 — HR tạo job DRAFT — TC-JOB-001
+# Mong đợi: HTTP 201; jobStatus=DRAFT; có id, hrId và version.
+# Lưu: id -> jobId; version -> jobVersion và staleJobVersion (giữ bản cũ cho ca N04).
+POST {{baseUrl}}/api/v1/hr/jobs
+Authorization: Bearer {{hrToken}}
+Content-Type: application/json
+
+{
+  "title": "Demo Backend Developer",
+  "description": "Build Spring Boot services.",
+  "requirements": "Java, Spring Boot, PostgreSQL; at least 3 years of experience; Bachelor degree.",
+  "benefits": "Demo benefit",
+  "location": "Ho Chi Minh City",
+  "deadline": "2099-12-31"
+}
+
+### 05 — HR mở job bằng version vừa nhận — TC-JOB-005
+# Điều kiện: job DRAFT hoặc PAUSED, jobVersion là version hiện tại.
+# Mong đợi: HTTP 200; id=jobId, jobStatus=OPEN; version tăng khi đổi trạng thái.
+# Lưu: version mới -> jobVersion; giữ nguyên staleJobVersion.
+# Nếu 409, dùng request R01 lấy lại version và kiểm trạng thái trước khi gửi lại.
+PATCH {{baseUrl}}/api/v1/hr/jobs/{{jobId}}/status
+Authorization: Bearer {{hrToken}}
+Content-Type: application/json
+
+{
+  "version": {{jobVersion}},
+  "status": "OPEN"
+}
+
+### 06 — Candidate upload PDF demo — TC-RES-001
+# Điều kiện: còn slot trong giới hạn 3 CV active; thay đường dẫn file bên dưới.
+# Mong đợi: HTTP 201; có id, candidateId, fileName; parsingStatus ban đầu PENDING.
+# Lưu: id -> resumeId. Upload thành công chưa có nghĩa parse đã thành công.
+# Nếu dùng lại resume active của chính candidate, bỏ qua bước này.
+POST {{baseUrl}}/api/v1/candidate/resumes
+Authorization: Bearer {{candidateToken}}
+Content-Type: multipart/form-data; boundary=ATS_SMOKE_BOUNDARY
+
+--ATS_SMOKE_BOUNDARY
+Content-Disposition: form-data; name="file"; filename="demo-resume.pdf"
+Content-Type: application/pdf
+
+< ./REPLACE_WITH_DEMO_RESUME.pdf
+--ATS_SMOKE_BOUNDARY--
+
+### 07 — Candidate ứng tuyển bằng CV của mình — TC-APP-001
+# Điều kiện: job OPEN; resume active thuộc candidate; chưa ứng tuyển job này.
+# Backend cho phép ứng tuyển khi parse còn PENDING/PROCESSING.
+# Mong đợi: HTTP 201; status=PENDING; job.id=jobId, resume.id=resumeId,
+# candidate.id đúng tài khoản đang dùng.
+# Lưu: id ở cấp ngoài cùng của response -> applicationId.
+POST {{baseUrl}}/api/v1/candidate/jobs/{{jobId}}/applications
+Authorization: Bearer {{candidateToken}}
+Content-Type: application/json
+
+{
+  "resumeId": {{resumeId}}
+}
+
+### 08 — Chờ CV parse thành công
+# Mong đợi: HTTP 200; tìm data[] có id=resumeId, không mặc định lấy data[0].
+# PENDING/PROCESSING: tiếp tục GET theo hướng dẫn đầu file.
+# SUCCESS: sang bước 09. FAILED: dừng nhánh chính, xem điều kiện retry ở R02.
+# ResumeResponse không có số attempt hoặc lỗi parse chi tiết; không suy ra còn lượt retry từ response này.
+GET {{baseUrl}}/api/v1/candidate/resumes
+Authorization: Bearer {{candidateToken}}
+
+### 09 — Candidate xem danh sách application của mình — TC-APP-004
+# Mong đợi: HTTP 200; tìm applicationId trong data[]; chỉ thấy application của candidate.
+# Nếu có nhiều dữ liệu, đổi page để tìm; không yêu cầu total=1 với tài khoản dùng lại.
+GET {{baseUrl}}/api/v1/candidate/applications?page=0&size=10
+Authorization: Bearer {{candidateToken}}
+
+### 10 — HR xem application của job sở hữu — TC-APP-005
+# Mong đợi: HTTP 200; có applicationId vừa tạo; dữ liệu chỉ thuộc jobId.
+# Backend ghi audit JOB_APPLICATIONS_VIEWED; HTTP response không phải bằng chứng audit đã được kiểm.
+GET {{baseUrl}}/api/v1/hr/jobs/{{jobId}}/applications?page=0&size=10
+Authorization: Bearer {{hrToken}}
+
+### 11 — HR mở PDF gốc — TC-RES-010
+# Mong đợi: HTTP 200; Content-Type=application/pdf, Content-Disposition=inline;
+# PDF hiển thị đúng file demo đã upload.
+GET {{baseUrl}}/api/v1/hr/jobs/{{jobId}}/applications/{{applicationId}}/resume
+Authorization: Bearer {{hrToken}}
+
+### 12 — HR lấy dữ liệu trích xuất và version — TC-RES-004
+# Điều kiện: bước 08 xác nhận SUCCESS.
+# Mong đợi: HTTP 200; có version, extractionResult; CV mới có reviewStatus=PENDING_REVIEW.
+# Lưu: version -> parsedResumeVersion và staleParsedResumeVersion.
+# CV dùng lại có thể đã REVIEWED. Đọc PDF/trace trước khi sửa dữ liệu ở bước 13.
+GET {{baseUrl}}/api/v1/hr/jobs/{{jobId}}/applications/{{applicationId}}/parsed-resume
+Authorization: Bearer {{hrToken}}
+
+### 13 — HR xác nhận dữ liệu CV — TC-RES-004, TC-RES-009
+# Body là dữ liệu demo mẫu: sửa cho đúng PDF bạn đã chọn trước khi gửi.
+# PATCH này ghi lại toàn bộ các field review; field scalar null/bỏ trống sẽ xóa giá trị cũ.
+# skills/experiences/educations phải là mảng; giữ ngày có cấu trúc để tính kinh nghiệm.
+# Mong đợi: HTTP 200; reviewStatus=REVIEWED; version tăng; extractionResult giữ nguyên;
+# matchingRecalculationJob có id và jobId đúng, trạng thái QUEUED hoặc PROCESSING nếu dùng lại job active.
+# Lưu: version mới -> parsedResumeVersion; matchingRecalculationJob.id -> matchingJobId.
+# Review đã queue matching: tiếp tục GET bước 14, không cần POST recalculate.
+PATCH {{baseUrl}}/api/v1/hr/jobs/{{jobId}}/applications/{{applicationId}}/parsed-resume
+Authorization: Bearer {{hrToken}}
+Content-Type: application/json
+
+{
+  "version": {{parsedResumeVersion}},
+  "fullName": "Demo Candidate",
+  "email": "{{candidateEmail}}",
+  "phoneNumber": null,
+  "summary": "Backend developer working with Java, Spring Boot and PostgreSQL.",
+  "skills": ["Java", "Spring Boot", "PostgreSQL"],
+  "experiences": [
+    {
+      "company": "Demo Company",
+      "position": "Backend Developer",
+      "startDate": "2020-01",
+      "endDate": "2025-01",
+      "description": "Developed Spring Boot services."
+    }
+  ],
+  "educations": ["Bachelor of Computer Science"]
+}
+
+### 14 — Chờ matching hoàn tất — TC-MATCH-006
+# Mong đợi: HTTP 200; id=matchingJobId, jobId đúng.
+# QUEUED/PROCESSING: tiếp tục GET. SUCCEEDED: sang bước 15.
+# Với job mới chỉ có một application đã review: eligibleApplicationCount=1, recalculatedCount=1.
+# FAILED: ghi errorCode và kiểm log; không đánh dấu matching Pass.
+GET {{baseUrl}}/api/v1/hr/jobs/{{jobId}}/matches/recalculate/{{matchingJobId}}
+Authorization: Bearer {{hrToken}}
+
+### 15 — HR xem ranking — TC-MATCH-004, TC-MATCH-007
+# Điều kiện: matching job của lượt này đã SUCCEEDED.
+# Mong đợi: HTTP 200; data[] có đúng applicationId/candidateId, candidateFullName,
+# rank, overallScore, skillsScore, experienceScore, educationScore và explanation.
+# Không có email, phoneNumber hoặc rawText trong row; không cố định điểm tổng vì embedding phụ thuộc provider.
+# Job mới chỉ có một hồ sơ đủ điều kiện: total=1, rank=1.
+# HTTP 200 nhưng thiếu hồ sơ vừa review chưa đủ để kết luận matching Pass.
+GET {{baseUrl}}/api/v1/hr/jobs/{{jobId}}/matches?page=0&size=10
+Authorization: Bearer {{hrToken}}
+
+### 16 — HR chấp nhận application — TC-APP-007
+# Điều kiện: application PENDING, parsed resume REVIEWED.
+# Thứ tự smoke chờ matching để xem kết quả; backend không bắt buộc matching SUCCEEDED khi ra quyết định.
+# Mong đợi: HTTP 200; body là JSON string "ACCEPTED", không phải object có field status.
+# Quyết định do HR gửi; matching không tự đổi trạng thái application.
+PATCH {{baseUrl}}/api/v1/hr/jobs/{{jobId}}/applications/{{applicationId}}/status
+Authorization: Bearer {{hrToken}}
+Content-Type: application/json
+
+{
+  "status": "ACCEPTED"
+}
+
+### 17 — HR xem lịch sử quyết định — TC-APP-007, TC-APP-012
+# Mong đợi: HTTP 200; application mới có total=1, fromStatus=PENDING, toStatus=ACCEPTED,
+# changedByUserId là HR đã login và changedAt có giá trị.
+GET {{baseUrl}}/api/v1/hr/jobs/{{jobId}}/applications/{{applicationId}}/status-history?page=0&size=20
+Authorization: Bearer {{hrToken}}
+
+### N01 — TÙY CHỌN: dữ liệu đăng ký sai — TC-AUTH-003
+# Mong đợi: HTTP 400; error.code=VALIDATION_FAILED;
+# error.details có field/issue cho fullName, email, password.
 POST {{baseUrl}}/api/v1/auth/register
 Content-Type: application/json
 
@@ -36,31 +266,9 @@ Content-Type: application/json
   "password": "short"
 }
 
-### Create a draft job
-POST {{baseUrl}}/api/v1/hr/jobs
-Authorization: Bearer {{hrToken}}
-Content-Type: application/json
-
-{
-  "title": "Demo Backend Developer",
-  "description": "Build Spring Boot services.",
-  "requirements": "Java, Spring Boot, PostgreSQL",
-  "benefits": "Demo benefit",
-  "location": "Ho Chi Minh City",
-  "deadline": "2099-12-31"
-}
-
-### Open a job using the version returned by the previous response
-PATCH {{baseUrl}}/api/v1/hr/jobs/{{jobId}}/status
-Authorization: Bearer {{hrToken}}
-Content-Type: application/json
-
-{
-  "version": 0,
-  "status": "OPEN"
-}
-
-### Apply with an owned resume
+### N02 — TÙY CHỌN: ứng tuyển trùng — TC-APP-003
+# Điều kiện: đã chạy bước 07; job vẫn OPEN, resume còn active; chưa chạy dọn dữ liệu.
+# Mong đợi: HTTP 409; error.code=CONFLICT. Kiểm lại list không có application thứ hai cho cặp candidate/job.
 POST {{baseUrl}}/api/v1/candidate/jobs/{{jobId}}/applications
 Authorization: Bearer {{candidateToken}}
 Content-Type: application/json
@@ -69,20 +277,106 @@ Content-Type: application/json
   "resumeId": {{resumeId}}
 }
 
-### Retry a failed resume parse
-# Expected: HTTP 202; only the owner of an active resume whose latest attempt failed can retry.
+### N03 — TÙY CHỌN: candidate truy cập nghiệp vụ HR — TC-APP-009
+# Mong đợi: HTTP 403; không đổi quyết định; kiểm lại history ở bước 17.
+PATCH {{baseUrl}}/api/v1/hr/jobs/{{jobId}}/applications/{{applicationId}}/status
+Authorization: Bearer {{candidateToken}}
+Content-Type: application/json
+
+{
+  "status": "ACCEPTED"
+}
+
+### N04 — TÙY CHỌN: dùng version job cũ — TC-JOB-007
+# Điều kiện: staleJobVersion là version trước khi mở job ở bước 05, khác version hiện tại.
+# Mong đợi: HTTP 409; error.code=CONFLICT; GET R01 xác nhận job vẫn OPEN.
+# Không thay staleJobVersion bằng version mới: request PAUSED hợp lệ sẽ thay đổi job.
+PATCH {{baseUrl}}/api/v1/hr/jobs/{{jobId}}/status
+Authorization: Bearer {{hrToken}}
+Content-Type: application/json
+
+{
+  "version": {{staleJobVersion}},
+  "status": "PAUSED"
+}
+
+### N05 — TÙY CHỌN: HR khác xem application — TC-APP-006
+# Điều kiện: otherHrToken hợp lệ, thuộc HR thứ hai không sở hữu jobId.
+# Thiếu tài khoản thứ hai thì bỏ qua, không dùng token sai/hết hạn để kết luận ownership.
+# Mong đợi: HTTP 404; error.code=RESOURCE_NOT_FOUND.
+GET {{baseUrl}}/api/v1/hr/jobs/{{jobId}}/applications/{{applicationId}}
+Authorization: Bearer {{otherHrToken}}
+
+### N06 — TÙY CHỌN: review bằng version cũ — liên quan TC-RES-018
+# Điều kiện: staleParsedResumeVersion lấy trước bước 13, khác version hiện tại.
+# Mong đợi: HTTP 409; error.code=CONFLICT; GET bước 12 xác nhận dữ liệu/version không đổi.
+# Body này chỉ dùng thử conflict. Nếu dùng nhầm version mới, các field review sẽ bị ghi lại.
+# TC-RES-018 hiện có bằng chứng unit; request này bổ sung cách kiểm HTTP thủ công.
+PATCH {{baseUrl}}/api/v1/hr/jobs/{{jobId}}/applications/{{applicationId}}/parsed-resume
+Authorization: Bearer {{hrToken}}
+Content-Type: application/json
+
+{
+  "version": {{staleParsedResumeVersion}},
+  "fullName": "Demo Candidate",
+  "email": "{{candidateEmail}}",
+  "phoneNumber": null,
+  "summary": "Stale review demo",
+  "skills": ["Java"],
+  "experiences": [],
+  "educations": []
+}
+
+### N07 — TÙY CHỌN: không đổi quyết định đã kết thúc — TC-APP-013
+# Điều kiện: bước 16 đã đưa application sang ACCEPTED; CV vẫn REVIEWED.
+# Mong đợi: HTTP 400; error.code=VALIDATION_FAILED; history vẫn chỉ có PENDING -> ACCEPTED.
+# Không dùng ca này để thử từ chối application PENDING: khi đó request có thể thành công.
+PATCH {{baseUrl}}/api/v1/hr/jobs/{{jobId}}/applications/{{applicationId}}/status
+Authorization: Bearer {{hrToken}}
+Content-Type: application/json
+
+{
+  "status": "REJECTED"
+}
+
+### R01 — TÙY CHỌN: lấy lại jobVersion
+# Mong đợi: HTTP 200; id=jobId; kiểm jobStatus và copy version -> jobVersion.
+# Giữ riêng staleJobVersion nếu còn muốn chạy N04.
+GET {{baseUrl}}/api/v1/hr/jobs/{{jobId}}
+Authorization: Bearer {{hrToken}}
+
+### R02 — TÙY CHỌN: retry CV parse thất bại — TC-RES-008
+# Chỉ chạy với resume active của candidate, attempt mới nhất FAILED, chưa có parsed resume,
+# không có attempt QUEUED/PROCESSING và chưa đạt giới hạn attempt (mặc định tổng 3).
+# Mong đợi khi đủ điều kiện: HTTP 202; ResumeResponse.id=resumeId, parsingStatus=PENDING.
+# Response không trả parse-job ID/attempt. Quay lại bước 08 để theo dõi.
+# HTTP 409 nếu đã parse xong/đang xử lý/không đủ điều kiện; HTTP 400 nếu hết lượt hoặc chưa có failed job.
 POST {{baseUrl}}/api/v1/candidate/resumes/{{resumeId}}/parse/retry
 Authorization: Bearer {{candidateToken}}
 
-### Candidate views only own applications
-GET {{baseUrl}}/api/v1/candidate/applications?page=0&size=10
+### R03 — TÙY CHỌN: chủ động tính lại matching — TC-MATCH-006
+# Dùng sau khi sửa dữ liệu/cấu hình hoặc cần thử lại; chỉ gửi khi không có matching job active.
+# Mong đợi: HTTP 202; id, jobId, status=QUEUED; copy id -> matchingJobId rồi chạy bước 14.
+# HTTP 409 nếu đã có job QUEUED/PROCESSING; không coi đó là đã tạo thêm job.
+POST {{baseUrl}}/api/v1/hr/jobs/{{jobId}}/matches/recalculate
+Authorization: Bearer {{hrToken}}
+
+### C01 — DỌN DỮ LIỆU TÙY CHỌN: đóng job demo
+# Chỉ chạy sau khi hoàn tất kiểm tra/ghi bằng chứng; lấy jobVersion mới nhất bằng R01.
+# Mong đợi: HTTP 200; jobStatus=CLOSED; copy version mới -> jobVersion.
+# Job CLOSED không mở lại được; lượt smoke sau tạo job mới.
+PATCH {{baseUrl}}/api/v1/hr/jobs/{{jobId}}/status
+Authorization: Bearer {{hrToken}}
+Content-Type: application/json
+
+{
+  "version": {{jobVersion}},
+  "status": "CLOSED"
+}
+
+### C02 — DỌN DỮ LIỆU TÙY CHỌN: xóa mềm CV demo — TC-RES-019
+# Chọn riêng cleanupResumeId của candidate; chỉ xóa CV không cần dùng lại.
+# Mong đợi: HTTP 204; GET bước 08 không còn CV này trong danh sách active.
+# Đây là soft-delete, không xóa lịch sử application/job; không coi là reset toàn bộ fixture.
+DELETE {{baseUrl}}/api/v1/candidate/resumes/{{cleanupResumeId}}
 Authorization: Bearer {{candidateToken}}
-
-### HR views applications for an owned job
-GET {{baseUrl}}/api/v1/hr/jobs/{{jobId}}/applications?page=0&size=10
-Authorization: Bearer {{hrToken}}
-
-### HR views a ranking for an owned job
-# Each data row may include candidateFullName. It must not include raw CV, email or phone number.
-GET {{baseUrl}}/api/v1/hr/jobs/{{jobId}}/matches?page=0&size=10
-Authorization: Bearer {{hrToken}}
