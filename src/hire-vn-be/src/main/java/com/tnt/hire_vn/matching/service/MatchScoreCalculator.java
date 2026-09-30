@@ -8,13 +8,11 @@ import com.tnt.hire_vn.resume.service.SkillListNormalizer;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.HashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -24,46 +22,26 @@ public class MatchScoreCalculator {
     private static final Pattern YEARS_PATTERN =
             Pattern.compile(
                     "(\\d+(?:[.,]\\d+)?)\\s*\\+?\\s*(?:years?|năm)", Pattern.CASE_INSENSITIVE);
-    private static final List<String> COMMON_SKILLS =
-            List.of(
-                    "java",
-                    "spring boot",
-                    "spring",
-                    "sql",
-                    "postgresql",
-                    "mysql",
-                    "react",
-                    "angular",
-                    "vue",
-                    "python",
-                    "javascript",
-                    "typescript",
-                    "node.js",
-                    "docker",
-                    "kubernetes",
-                    "aws",
-                    "git",
-                    "rest",
-                    "hibernate",
-                    "jpa",
-                    "c#",
-                    ".net",
-                    "php",
-                    "laravel");
-
     private final MatchingContentBuilder contentBuilder;
     private final SkillListNormalizer skillListNormalizer;
+    private final SkillMatcher skillMatcher;
+    private final ExperienceDurationCalculator experienceDurationCalculator;
 
     public MatchScoreCalculator(
-            MatchingContentBuilder contentBuilder, SkillListNormalizer skillListNormalizer) {
+            MatchingContentBuilder contentBuilder,
+            SkillListNormalizer skillListNormalizer,
+            SkillMatcher skillMatcher,
+            ExperienceDurationCalculator experienceDurationCalculator) {
         this.contentBuilder = contentBuilder;
         this.skillListNormalizer = skillListNormalizer;
+        this.skillMatcher = skillMatcher;
+        this.experienceDurationCalculator = experienceDurationCalculator;
     }
 
     public MatchScores calculate(
             Job job, ParsedResume parsedResume, double semanticSimilarity, MatchingConfig config) {
         BigDecimal semanticScore = toPercentage(semanticSimilarity);
-        Set<String> requiredSkills = findSkills(job.getRequirements());
+        Set<String> requiredSkills = skillMatcher.findSkills(job.getRequirements());
         Set<String> resumeSkills = normalizeSkills(parsedResume);
         List<String> matchedSkills =
                 requiredSkills.stream().filter(resumeSkills::contains).sorted().toList();
@@ -103,16 +81,6 @@ public class MatchScoreCalculator {
                 explanation);
     }
 
-    private Set<String> findSkills(String text) {
-        if (text == null || text.isBlank()) {
-            return Set.of();
-        }
-        String normalizedText = contentBuilder.normalize(text);
-        return COMMON_SKILLS.stream()
-                .filter(skill -> normalizedText.contains(contentBuilder.normalize(skill)))
-                .collect(Collectors.toCollection(LinkedHashSet::new));
-    }
-
     private Set<String> normalizeSkills(ParsedResume parsedResume) {
         return skillListNormalizer.readNormalizedSkillNames(parsedResume.getSkills());
     }
@@ -124,9 +92,7 @@ public class MatchScoreCalculator {
             return ComponentScore.semanticFallback(semanticScore);
         }
         BigDecimal candidateYears =
-                extractMaximumYears(
-                        String.join(
-                                "\n", contentBuilder.collectText(parsedResume.getExperiences())));
+                experienceDurationCalculator.calculateYears(parsedResume.getExperiences());
         BigDecimal score =
                 candidateYears == null
                         ? BigDecimal.ZERO
