@@ -35,6 +35,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 
 @ExtendWith(MockitoExtension.class)
 class ApplicationStatusServiceTest {
@@ -43,6 +44,7 @@ class ApplicationStatusServiceTest {
     private static final Long APPLICATION_ID = 30L;
     private static final Long RESUME_ID = 40L;
     private static final Instant CHANGE_TIME = Instant.parse("2026-09-04T16:30:00Z");
+    private static final Instant INITIAL_REVIEW_TIME = Instant.parse("2026-09-03T16:30:00Z");
 
     @Mock private ApplicationRepository applicationRepository;
     @Mock private ApplicationStatusHistoryRepository applicationStatusHistoryRepository;
@@ -78,7 +80,7 @@ class ApplicationStatusServiceTest {
         assertEquals(ApplicationStatus.ACCEPTED, application.getStatus());
         assertEquals(hr, application.getReviewedBy());
         assertEquals(CHANGE_TIME, application.getReviewedAt());
-        verify(applicationRepository).save(application);
+        verify(applicationRepository).saveAndFlush(application);
 
         ArgumentCaptor<ApplicationStatusHistory> historyCaptor =
                 ArgumentCaptor.forClass(ApplicationStatusHistory.class);
@@ -122,8 +124,62 @@ class ApplicationStatusServiceTest {
         assertEquals(
                 "Parsed resume must be reviewed before changing status", exception.getMessage());
         assertEquals(ApplicationStatus.PENDING, application.getStatus());
-        verify(applicationRepository, never()).save(any(Application.class));
+        verify(applicationRepository, never()).saveAndFlush(any(Application.class));
         verifyNoInteractions(applicationStatusHistoryRepository, auditLogService);
+    }
+
+    @Test
+    void updateStatusForHr_withReviewedResume_shouldAllowPendingToRejected() {
+        User hr = createUser(HR_ID, UserRole.HR);
+        Application application = createApplication(hr, ApplicationStatus.PENDING);
+        ParsedResume parsedResume =
+                createParsedResume(application.getResume(), ReviewStatus.REVIEWED);
+
+        when(applicationRepository.findByIdAndJob_IdAndJob_Hr_Id(APPLICATION_ID, JOB_ID, HR_ID))
+                .thenReturn(Optional.of(application));
+        when(userRepository.findById(HR_ID)).thenReturn(Optional.of(hr));
+        when(parsedResumeRepository.findByResume_Id(RESUME_ID))
+                .thenReturn(Optional.of(parsedResume));
+        when(clock.instant()).thenReturn(CHANGE_TIME);
+
+        ApplicationStatus result =
+                applicationStatusService.updateStatusForHr(
+                        HR_ID,
+                        JOB_ID,
+                        APPLICATION_ID,
+                        new UpdateApplicationStatusRequest(ApplicationStatus.REJECTED));
+
+        assertEquals(ApplicationStatus.REJECTED, result);
+        assertEquals(ApplicationStatus.REJECTED, application.getStatus());
+        verify(applicationRepository).saveAndFlush(application);
+        verify(applicationStatusHistoryRepository).save(any(ApplicationStatusHistory.class));
+        verify(auditLogService)
+                .recordApplicationStatusChange(
+                        hr,
+                        APPLICATION_ID,
+                        ApplicationStatus.PENDING,
+                        ApplicationStatus.REJECTED,
+                        CHANGE_TIME);
+    }
+
+    @Test
+    void updateStatusForHr_fromAcceptedToRejected_shouldRejectWithoutSideEffects() {
+        assertTerminalTransitionRejected(ApplicationStatus.ACCEPTED, ApplicationStatus.REJECTED);
+    }
+
+    @Test
+    void updateStatusForHr_fromAcceptedToPending_shouldRejectWithoutSideEffects() {
+        assertTerminalTransitionRejected(ApplicationStatus.ACCEPTED, ApplicationStatus.PENDING);
+    }
+
+    @Test
+    void updateStatusForHr_fromRejectedToAccepted_shouldRejectWithoutSideEffects() {
+        assertTerminalTransitionRejected(ApplicationStatus.REJECTED, ApplicationStatus.ACCEPTED);
+    }
+
+    @Test
+    void updateStatusForHr_fromRejectedToPending_shouldRejectWithoutSideEffects() {
+        assertTerminalTransitionRejected(ApplicationStatus.REJECTED, ApplicationStatus.PENDING);
     }
 
     @Test
@@ -171,7 +227,76 @@ class ApplicationStatusServiceTest {
                         new UpdateApplicationStatusRequest(ApplicationStatus.ACCEPTED));
 
         assertEquals(ApplicationStatus.ACCEPTED, result);
-        verify(applicationRepository, never()).save(any(Application.class));
+        verify(applicationRepository, never()).saveAndFlush(any(Application.class));
+        verifyNoInteractions(applicationStatusHistoryRepository, auditLogService);
+    }
+
+    @Test
+    void updateStatusForHr_whenApplicationFlushDetectsConflict_shouldNotWriteHistoryOrAudit() {
+        User hr = createUser(HR_ID, UserRole.HR);
+        Application application = createApplication(hr, ApplicationStatus.PENDING);
+        ParsedResume parsedResume =
+                createParsedResume(application.getResume(), ReviewStatus.REVIEWED);
+
+        when(applicationRepository.findByIdAndJob_IdAndJob_Hr_Id(APPLICATION_ID, JOB_ID, HR_ID))
+                .thenReturn(Optional.of(application));
+        when(userRepository.findById(HR_ID)).thenReturn(Optional.of(hr));
+        when(parsedResumeRepository.findByResume_Id(RESUME_ID))
+                .thenReturn(Optional.of(parsedResume));
+        when(clock.instant()).thenReturn(CHANGE_TIME);
+        when(applicationRepository.saveAndFlush(application))
+                .thenThrow(
+                        new ObjectOptimisticLockingFailureException(
+                                Application.class, APPLICATION_ID));
+
+        assertThrows(
+                ObjectOptimisticLockingFailureException.class,
+                () ->
+                        applicationStatusService.updateStatusForHr(
+                                HR_ID,
+                                JOB_ID,
+                                APPLICATION_ID,
+                                new UpdateApplicationStatusRequest(ApplicationStatus.ACCEPTED)));
+
+        verify(applicationRepository).saveAndFlush(application);
+        verifyNoInteractions(applicationStatusHistoryRepository, auditLogService);
+    }
+
+    private void assertTerminalTransitionRejected(
+            ApplicationStatus currentStatus, ApplicationStatus requestedStatus) {
+        User hr = createUser(HR_ID, UserRole.HR);
+        User previousReviewer = createUser(HR_ID + 1, UserRole.HR);
+        Application application = createApplication(hr, currentStatus);
+        application.setReviewedBy(previousReviewer);
+        application.setReviewedAt(INITIAL_REVIEW_TIME);
+        ParsedResume parsedResume =
+                createParsedResume(application.getResume(), ReviewStatus.REVIEWED);
+
+        when(applicationRepository.findByIdAndJob_IdAndJob_Hr_Id(APPLICATION_ID, JOB_ID, HR_ID))
+                .thenReturn(Optional.of(application));
+        when(userRepository.findById(HR_ID)).thenReturn(Optional.of(hr));
+        when(parsedResumeRepository.findByResume_Id(RESUME_ID))
+                .thenReturn(Optional.of(parsedResume));
+
+        BadRequestException exception =
+                assertThrows(
+                        BadRequestException.class,
+                        () ->
+                                applicationStatusService.updateStatusForHr(
+                                        HR_ID,
+                                        JOB_ID,
+                                        APPLICATION_ID,
+                                        new UpdateApplicationStatusRequest(requestedStatus)));
+
+        assertEquals(
+                "Application status cannot change from %s to %s"
+                        .formatted(currentStatus, requestedStatus),
+                exception.getMessage());
+        assertEquals(currentStatus, application.getStatus());
+        assertEquals(previousReviewer, application.getReviewedBy());
+        assertEquals(INITIAL_REVIEW_TIME, application.getReviewedAt());
+        verify(clock, never()).instant();
+        verify(applicationRepository, never()).saveAndFlush(any(Application.class));
         verifyNoInteractions(applicationStatusHistoryRepository, auditLogService);
     }
 

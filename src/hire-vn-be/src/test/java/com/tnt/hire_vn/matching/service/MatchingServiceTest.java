@@ -80,7 +80,11 @@ class MatchingServiceTest {
                         embeddingClient,
                         embeddingProperties,
                         contentBuilder,
-                        new MatchScoreCalculator(contentBuilder, new SkillListNormalizer()),
+                        new MatchScoreCalculator(
+                                contentBuilder,
+                                new SkillListNormalizer(),
+                                new SkillMatcher(contentBuilder),
+                                new ExperienceDurationCalculator(Clock.fixed(NOW, ZoneOffset.UTC))),
                         matchingResultWriter,
                         auditLogService,
                         Clock.fixed(NOW, ZoneOffset.UTC));

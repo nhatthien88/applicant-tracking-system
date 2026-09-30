@@ -41,15 +41,21 @@ public class ProfileService {
     public ProfileResponse updateProfile(Long userId, UpdateProfileRequest request) {
         UserProfile profile = getProfileByUserId(userId);
 
-        if (request.fullName() != null) {
-            if (request.fullName().isBlank()) {
+        if (request.hasFullName()) {
+            if (request.fullName() != null && request.fullName().isBlank()) {
                 throw new BadRequestException("Full name must not be blank");
             }
             profile.setFullName(normalizeNullableText(request.fullName()));
         }
-        profile.setPhoneNumber(normalizeNullableText(request.phoneNumber()));
-        profile.setLocation(normalizeNullableText(request.location()));
-        profile.setPersonalLink(normalizeNullableText(request.personalLink()));
+        if (request.hasPhoneNumber()) {
+            profile.setPhoneNumber(normalizeNullableText(request.phoneNumber()));
+        }
+        if (request.hasLocation()) {
+            profile.setLocation(normalizeNullableText(request.location()));
+        }
+        if (request.hasPersonalLink()) {
+            profile.setPersonalLink(normalizeNullableText(request.personalLink()));
+        }
         return toProfileResponse(profile);
     }
 

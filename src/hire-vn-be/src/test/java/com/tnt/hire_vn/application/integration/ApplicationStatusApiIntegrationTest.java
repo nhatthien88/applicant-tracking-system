@@ -1,6 +1,7 @@
 package com.tnt.hire_vn.application.integration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -30,13 +31,23 @@ import com.tnt.hire_vn.user.enums.UserRole;
 import com.tnt.hire_vn.user.repository.UserRepository;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 class ApplicationStatusApiIntegrationTest extends AbstractPostgresIntegrationTest {
     private static final String PASSWORD = "Password123!";
@@ -51,6 +62,8 @@ class ApplicationStatusApiIntegrationTest extends AbstractPostgresIntegrationTes
             "/api/v1/admin/applications/{applicationId}/status-history";
 
     @Autowired private MockMvc mockMvc;
+
+    @Autowired private PlatformTransactionManager transactionManager;
     @Autowired private UserRepository userRepository;
     @Autowired private JobRepository jobRepository;
     @Autowired private ResumeRepository resumeRepository;
@@ -94,7 +107,75 @@ class ApplicationStatusApiIntegrationTest extends AbstractPostgresIntegrationTes
         Application savedApplication =
                 applicationRepository.findById(application.getId()).orElseThrow();
         assertEquals(ApplicationStatus.ACCEPTED, savedApplication.getStatus());
+        assertEquals(1L, savedApplication.getVersion());
         assertEquals(hr.getId(), savedApplication.getReviewedBy().getId());
+        assertEquals(1, applicationStatusHistoryRepository.count());
+        assertEquals(
+                1,
+                auditLogRepository.findAll().stream()
+                        .filter(log -> log.getAction() == AuditAction.APPLICATION_STATUS_CHANGED)
+                        .count());
+    }
+
+    @Test
+    void updateStatus_withInvalidEnum_shouldReturnMalformedRequestWithoutSideEffects()
+            throws Exception {
+        User hr = createUser("hr.invalid-status@example.com", UserRole.HR);
+        User candidate = createUser("candidate.invalid-status@example.com", UserRole.CANDIDATE);
+        Application application = createApplication(hr, candidate);
+        createParsedResume(application.getResume(), ReviewStatus.REVIEWED);
+
+        mockMvc.perform(
+                        patch(HR_STATUS_PATH, application.getJob().getId(), application.getId())
+                                .header(HttpHeaders.AUTHORIZATION, bearerTokenFor(hr))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"status\":\"NOT_A_STATUS\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("REQUEST_MALFORMED"));
+
+        assertEquals(
+                ApplicationStatus.PENDING,
+                applicationRepository.findById(application.getId()).orElseThrow().getStatus());
+        assertEquals(0, applicationStatusHistoryRepository.count());
+        assertEquals(0, auditLogRepository.count());
+    }
+
+    @Test
+    void updateStatus_withOwnerHr_shouldNotLeaveAcceptedTerminalState() throws Exception {
+        User hr = createUser("hr.terminal-status@example.com", UserRole.HR);
+        User candidate = createUser("candidate.terminal-status@example.com", UserRole.CANDIDATE);
+        Application application = createApplication(hr, candidate);
+        createParsedResume(application.getResume(), ReviewStatus.REVIEWED);
+
+        mockMvc.perform(
+                        patch(HR_STATUS_PATH, application.getJob().getId(), application.getId())
+                                .header(HttpHeaders.AUTHORIZATION, bearerTokenFor(hr))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"status\":\"ACCEPTED\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").value("ACCEPTED"));
+
+        Application acceptedApplication =
+                applicationRepository.findById(application.getId()).orElseThrow();
+        Instant reviewedAt = acceptedApplication.getReviewedAt();
+        Long reviewedById = acceptedApplication.getReviewedBy().getId();
+
+        mockMvc.perform(
+                        patch(HR_STATUS_PATH, application.getJob().getId(), application.getId())
+                                .header(HttpHeaders.AUTHORIZATION, bearerTokenFor(hr))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"status\":\"REJECTED\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(
+                        jsonPath("$.error.message")
+                                .value(
+                                        "Application status cannot change from ACCEPTED to REJECTED"));
+
+        Application savedApplication =
+                applicationRepository.findById(application.getId()).orElseThrow();
+        assertEquals(ApplicationStatus.ACCEPTED, savedApplication.getStatus());
+        assertEquals(reviewedById, savedApplication.getReviewedBy().getId());
+        assertEquals(reviewedAt, savedApplication.getReviewedAt());
         assertEquals(1, applicationStatusHistoryRepository.count());
         assertEquals(
                 1,
@@ -191,6 +272,52 @@ class ApplicationStatusApiIntegrationTest extends AbstractPostgresIntegrationTes
     }
 
     @Test
+    void updateStatus_withAdmin_shouldNotLeaveRejectedTerminalState() throws Exception {
+        User admin = createUser("admin.terminal-status@example.com", UserRole.ADMIN);
+        User hr = createUser("hr.admin-terminal-status@example.com", UserRole.HR);
+        User candidate =
+                createUser("candidate.admin-terminal-status@example.com", UserRole.CANDIDATE);
+        Application application = createApplication(hr, candidate);
+        createParsedResume(application.getResume(), ReviewStatus.REVIEWED);
+
+        mockMvc.perform(
+                        patch(ADMIN_STATUS_PATH, application.getId())
+                                .header(HttpHeaders.AUTHORIZATION, bearerTokenFor(admin))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"status\":\"REJECTED\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").value("REJECTED"));
+
+        Application rejectedApplication =
+                applicationRepository.findById(application.getId()).orElseThrow();
+        Instant reviewedAt = rejectedApplication.getReviewedAt();
+        Long reviewedById = rejectedApplication.getReviewedBy().getId();
+
+        mockMvc.perform(
+                        patch(ADMIN_STATUS_PATH, application.getId())
+                                .header(HttpHeaders.AUTHORIZATION, bearerTokenFor(admin))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"status\":\"ACCEPTED\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(
+                        jsonPath("$.error.message")
+                                .value(
+                                        "Application status cannot change from REJECTED to ACCEPTED"));
+
+        Application savedApplication =
+                applicationRepository.findById(application.getId()).orElseThrow();
+        assertEquals(ApplicationStatus.REJECTED, savedApplication.getStatus());
+        assertEquals(reviewedById, savedApplication.getReviewedBy().getId());
+        assertEquals(reviewedAt, savedApplication.getReviewedAt());
+        assertEquals(1, applicationStatusHistoryRepository.count());
+        assertEquals(
+                1,
+                auditLogRepository.findAll().stream()
+                        .filter(log -> log.getAction() == AuditAction.APPLICATION_STATUS_CHANGED)
+                        .count());
+    }
+
+    @Test
     void getStatusHistory_shouldEnforceRoleAndJobOwnership() throws Exception {
         User ownerHr = createUser("hr.history-owner@example.com", UserRole.HR);
         User anotherHr = createUser("hr.history-other@example.com", UserRole.HR);
@@ -222,6 +349,126 @@ class ApplicationStatusApiIntegrationTest extends AbstractPostgresIntegrationTes
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.total").value(1))
                 .andExpect(jsonPath("$.data[0].toStatus").value("ACCEPTED"));
+    }
+
+    @Test
+    void
+            concurrentTransactions_withSameApplicationVersion_shouldAllowOneWriteAndRejectTwoStaleWrites()
+                    throws Exception {
+        User hr = createUser("hr.optimistic-lock@example.com", UserRole.HR);
+        User candidate = createUser("candidate.optimistic-lock@example.com", UserRole.CANDIDATE);
+        Application application = createApplication(hr, candidate);
+        assertEquals(0L, application.getVersion());
+
+        CountDownLatch loaded = new CountDownLatch(3);
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(3);
+        try {
+            List<Future<Boolean>> writes =
+                    List.of(
+                            executor.submit(
+                                    concurrentApplicationWrite(
+                                            application.getId(),
+                                            ApplicationStatus.ACCEPTED,
+                                            loaded,
+                                            start)),
+                            executor.submit(
+                                    concurrentApplicationWrite(
+                                            application.getId(),
+                                            ApplicationStatus.REJECTED,
+                                            loaded,
+                                            start)),
+                            executor.submit(
+                                    concurrentApplicationWrite(
+                                            application.getId(),
+                                            ApplicationStatus.ACCEPTED,
+                                            loaded,
+                                            start)));
+
+            assertTrue(loaded.await(5, TimeUnit.SECONDS));
+            start.countDown();
+
+            List<Boolean> results =
+                    List.of(
+                            writes.get(0).get(10, TimeUnit.SECONDS),
+                            writes.get(1).get(10, TimeUnit.SECONDS),
+                            writes.get(2).get(10, TimeUnit.SECONDS));
+            assertEquals(1, results.stream().filter(Boolean::booleanValue).count());
+            assertEquals(2, results.stream().filter(result -> !result).count());
+
+            Application savedApplication =
+                    applicationRepository.findById(application.getId()).orElseThrow();
+            assertEquals(1L, savedApplication.getVersion());
+            assertTrue(
+                    List.of(ApplicationStatus.ACCEPTED, ApplicationStatus.REJECTED)
+                            .contains(savedApplication.getStatus()));
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void concurrentStatusDecisions_shouldWriteOneRealHistoryAndAuditTransition() throws Exception {
+        User hr = createUser("hr.concurrent-status@example.com", UserRole.HR);
+        User candidate = createUser("candidate.concurrent-status@example.com", UserRole.CANDIDATE);
+        Application application = createApplication(hr, candidate);
+        createParsedResume(application.getResume(), ReviewStatus.REVIEWED);
+
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            String authorization = bearerTokenFor(hr);
+            Future<Integer> accept =
+                    executor.submit(
+                            concurrentStatusUpdate(
+                                    application.getJob().getId(),
+                                    application.getId(),
+                                    authorization,
+                                    "{\"status\":\"ACCEPTED\"}",
+                                    ready,
+                                    start));
+            Future<Integer> reject =
+                    executor.submit(
+                            concurrentStatusUpdate(
+                                    application.getJob().getId(),
+                                    application.getId(),
+                                    authorization,
+                                    "{\"status\":\"REJECTED\"}",
+                                    ready,
+                                    start));
+
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            start.countDown();
+
+            List<Integer> statuses =
+                    List.of(accept.get(10, TimeUnit.SECONDS), reject.get(10, TimeUnit.SECONDS));
+            assertEquals(1, statuses.stream().filter(statusCode -> statusCode == 200).count());
+            assertEquals(
+                    1,
+                    statuses.stream()
+                            .filter(statusCode -> statusCode == 400 || statusCode == 409)
+                            .count());
+
+            Application savedApplication =
+                    applicationRepository.findById(application.getId()).orElseThrow();
+            assertEquals(1L, savedApplication.getVersion());
+            assertEquals(1, applicationStatusHistoryRepository.count());
+            assertEquals(
+                    1,
+                    auditLogRepository.findAll().stream()
+                            .filter(
+                                    log ->
+                                            log.getAction()
+                                                    == AuditAction.APPLICATION_STATUS_CHANGED)
+                            .count());
+
+            var history = applicationStatusHistoryRepository.findAll().getFirst();
+            assertEquals(ApplicationStatus.PENDING, history.getFromStatus());
+            assertEquals(savedApplication.getStatus(), history.getToStatus());
+        } finally {
+            executor.shutdownNow();
+        }
     }
 
     private User createUser(String email, UserRole role) {
@@ -274,6 +521,64 @@ class ApplicationStatusApiIntegrationTest extends AbstractPostgresIntegrationTes
                         .reviewStatus(reviewStatus)
                         .extractedAt(Instant.parse("2026-09-04T09:00:00Z"))
                         .build());
+    }
+
+    private Callable<Boolean> concurrentApplicationWrite(
+            Long applicationId,
+            ApplicationStatus requestedStatus,
+            CountDownLatch loaded,
+            CountDownLatch start) {
+        return () -> {
+            TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
+            try {
+                transactionTemplate.executeWithoutResult(
+                        transactionStatus -> {
+                            Application loadedApplication =
+                                    applicationRepository.findById(applicationId).orElseThrow();
+                            loaded.countDown();
+                            awaitStart(
+                                    start,
+                                    "Concurrent application write did not receive start signal");
+                            loadedApplication.setStatus(requestedStatus);
+                            applicationRepository.saveAndFlush(loadedApplication);
+                        });
+                return true;
+            } catch (OptimisticLockingFailureException exception) {
+                return false;
+            }
+        };
+    }
+
+    private Callable<Integer> concurrentStatusUpdate(
+            Long jobId,
+            Long applicationId,
+            String authorization,
+            String requestBody,
+            CountDownLatch ready,
+            CountDownLatch start) {
+        return () -> {
+            ready.countDown();
+            awaitStart(start, "Concurrent application status update did not receive start signal");
+            return mockMvc.perform(
+                            patch(HR_STATUS_PATH, jobId, applicationId)
+                                    .header(HttpHeaders.AUTHORIZATION, authorization)
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content(requestBody))
+                    .andReturn()
+                    .getResponse()
+                    .getStatus();
+        };
+    }
+
+    private void awaitStart(CountDownLatch start, String timeoutMessage) {
+        try {
+            if (!start.await(5, TimeUnit.SECONDS)) {
+                throw new IllegalStateException(timeoutMessage);
+            }
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(timeoutMessage, exception);
+        }
     }
 
     private String bearerTokenFor(User user) {

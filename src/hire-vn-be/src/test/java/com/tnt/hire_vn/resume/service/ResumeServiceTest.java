@@ -14,6 +14,7 @@ import com.tnt.hire_vn.resume.enums.ResumeParseJobStatus;
 import com.tnt.hire_vn.resume.repository.ResumeParseJobRepository;
 import com.tnt.hire_vn.resume.repository.ResumeRepository;
 import com.tnt.hire_vn.storage.StorageService;
+import com.tnt.hire_vn.support.PdfTestData;
 import com.tnt.hire_vn.user.entity.User;
 import com.tnt.hire_vn.user.enums.UserRole;
 import com.tnt.hire_vn.user.repository.UserRepository;
@@ -23,7 +24,6 @@ import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -35,6 +35,7 @@ class ResumeServiceTest {
     @Mock private ResumeRepository resumeRepository;
     @Mock private UserRepository userRepository;
     @Mock private StorageService storageService;
+    @Mock private ResumeUploadFinalizer resumeUploadFinalizer;
     @Mock private ResumeParseJobService resumeParseJobService;
     @Mock private ResumeParseJobRepository resumeParseJobRepository;
     @Mock private AuditLogService auditLogService;
@@ -56,7 +57,7 @@ class ResumeServiceTest {
 
     private MultipartFile createValidPdfFile() {
         return new MockMultipartFile(
-                "file", "resume.pdf", "application/pdf", "sample resume".getBytes());
+                "file", "resume.pdf", "application/pdf", PdfTestData.emptyPdf());
     }
 
     @Test
@@ -234,7 +235,6 @@ class ResumeServiceTest {
                 new MockMultipartFile("file", "resume.pdf", "application/pdf", new byte[0]);
 
         when(userRepository.findById(candidateId)).thenReturn(Optional.of(candidate));
-        when(resumeRepository.countByCandidate_IdAndDeletedAtIsNull(candidateId)).thenReturn(0L);
 
         // Act
         BadRequestException exception =
@@ -261,7 +261,6 @@ class ResumeServiceTest {
         when(oversizedFile.getSize()).thenReturn(oversizedFileSize);
 
         when(userRepository.findById(candidateId)).thenReturn(Optional.of(candidate));
-        when(resumeRepository.countByCandidate_IdAndDeletedAtIsNull(candidateId)).thenReturn(0L);
 
         // Act
         BadRequestException exception =
@@ -287,7 +286,6 @@ class ResumeServiceTest {
                         "file", "resume.docx", "application/pdf", "sample resume".getBytes());
 
         when(userRepository.findById(candidateId)).thenReturn(Optional.of(candidate));
-        when(resumeRepository.countByCandidate_IdAndDeletedAtIsNull(candidateId)).thenReturn(0L);
 
         // Act
         BadRequestException exception =
@@ -313,7 +311,6 @@ class ResumeServiceTest {
                         "file", "resume.pdf", "text/plain", "sample resume".getBytes());
 
         when(userRepository.findById(candidateId)).thenReturn(Optional.of(candidate));
-        when(resumeRepository.countByCandidate_IdAndDeletedAtIsNull(candidateId)).thenReturn(0L);
 
         // Act
         BadRequestException exception =
@@ -345,30 +342,29 @@ class ResumeServiceTest {
                         eq(file.getSize()),
                         eq("application/pdf")))
                 .thenReturn(storedFilePath);
-        when(resumeRepository.save(any(Resume.class)))
-                .thenAnswer(
-                        invocation -> {
-                            Resume resume = invocation.getArgument(0);
-                            resume.setId(resumeId);
-                            return resume;
-                        });
+        Resume savedResume =
+                Resume.builder()
+                        .candidate(candidate)
+                        .filePath(storedFilePath)
+                        .fileName("resume.pdf")
+                        .fileType("PDF")
+                        .fileSize(file.getSize())
+                        .build();
+        savedResume.setId(resumeId);
+        when(resumeUploadFinalizer.finalizeUpload(
+                        eq(candidateId),
+                        eq(storedFilePath),
+                        eq("resume.pdf"),
+                        eq("PDF"),
+                        eq(file.getSize())))
+                .thenAnswer(invocation -> savedResume);
 
         // Act
         var response = resumeService.uploadResume(candidateId, file);
 
         // Assert
-        ArgumentCaptor<Resume> resumeCaptor = ArgumentCaptor.forClass(Resume.class);
-        verify(resumeRepository).save(resumeCaptor.capture());
-
-        Resume savedResume = resumeCaptor.getValue();
-        assertEquals(candidate, savedResume.getCandidate());
-        assertEquals(storedFilePath, savedResume.getFilePath());
-        assertEquals("resume.pdf", savedResume.getFileName());
-        assertEquals("PDF", savedResume.getFileType());
-        assertEquals(file.getSize(), savedResume.getFileSize());
-        assertEquals(ParsingStatus.PENDING, savedResume.getParsingStatus());
-
-        verify(resumeParseJobService).enqueueInitialJob(savedResume, candidate);
+        verify(resumeUploadFinalizer)
+                .finalizeUpload(candidateId, storedFilePath, "resume.pdf", "PDF", file.getSize());
 
         assertEquals(resumeId, response.id());
         assertEquals(candidateId, response.candidateId());
@@ -390,7 +386,12 @@ class ResumeServiceTest {
         when(resumeRepository.countByCandidate_IdAndDeletedAtIsNull(candidateId)).thenReturn(0L);
         when(storageService.upload(anyString(), any(), eq(file.getSize()), eq("application/pdf")))
                 .thenReturn(storedFilePath);
-        when(resumeRepository.save(any(Resume.class)))
+        when(resumeUploadFinalizer.finalizeUpload(
+                        eq(candidateId),
+                        eq(storedFilePath),
+                        eq("resume.pdf"),
+                        eq("PDF"),
+                        eq(file.getSize())))
                 .thenThrow(new IllegalStateException("Database down"));
 
         // Act / Assert

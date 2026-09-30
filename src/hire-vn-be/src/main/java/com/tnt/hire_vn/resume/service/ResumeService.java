@@ -12,21 +12,21 @@ import com.tnt.hire_vn.resume.enums.ResumeParseJobStatus;
 import com.tnt.hire_vn.resume.repository.ResumeParseJobRepository;
 import com.tnt.hire_vn.resume.repository.ResumeRepository;
 import com.tnt.hire_vn.storage.StorageService;
-import com.tnt.hire_vn.user.entity.User;
 import com.tnt.hire_vn.user.repository.UserRepository;
 import java.io.IOException;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.pdmodel.PDDocument;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 
 @Service
@@ -44,6 +44,7 @@ public class ResumeService {
     private final ResumeRepository resumeRepository;
     private final UserRepository userRepository;
     private final StorageService storageService;
+    private final ResumeUploadFinalizer resumeUploadFinalizer;
     private final ResumeParseJobService resumeParseJobService;
     private final ResumeParseJobRepository resumeParseJobRepository;
     private final AuditLogService auditLogService;
@@ -59,20 +60,18 @@ public class ResumeService {
      * @throws BadRequestException when the file is missing, invalid, too large, or upload limit is
      *     reached
      */
-    @Transactional
     public ResumeResponse uploadResume(Long candidateId, MultipartFile file) {
-        User candidate =
-                userRepository
-                        .findById(candidateId)
-                        .orElseThrow(() -> new ResourceNotFoundException("candidate", candidateId));
+        ensureCandidateExists(candidateId);
+        validateFile(file);
+        String originalFileName = file.getOriginalFilename();
+        String fileType = resolveFileType(originalFileName, file.getContentType());
+        validatePdfContainer(file);
 
         if (resumeRepository.countByCandidate_IdAndDeletedAtIsNull(candidateId)
                 >= MAX_RESUME_COUNT) {
             throw new BadRequestException("Candidate can upload up to 3 resumes");
         }
-        validateFile(file);
-        String originalFileName = file.getOriginalFilename();
-        String fileType = resolveFileType(originalFileName, file.getContentType());
+
         String objectKey = buildObjectKey(candidateId);
         String filePath = null;
         AtomicBoolean storageObjectDeleted = new AtomicBoolean(false);
@@ -81,18 +80,10 @@ public class ResumeService {
             filePath =
                     storageService.upload(
                             objectKey, file.getInputStream(), file.getSize(), PDF_CONTENT_TYPE);
-            scheduleStorageCleanupOnRollback(filePath, storageObjectDeleted);
-            Resume resume =
-                    Resume.builder()
-                            .candidate(candidate)
-                            .filePath(filePath)
-                            .fileName(originalFileName)
-                            .fileType(fileType)
-                            .fileSize(file.getSize())
-                            .build();
-            Resume saveResume = resumeRepository.save(resume);
-            resumeParseJobService.enqueueInitialJob(saveResume, candidate);
-            return toResumeResponse(saveResume);
+            Resume savedResume =
+                    resumeUploadFinalizer.finalizeUpload(
+                            candidateId, filePath, originalFileName, fileType, file.getSize());
+            return toResumeResponse(savedResume);
         } catch (IOException exception) {
             log.warn(
                     "Resume file read failed: candidateId={}, reason={}",
@@ -213,12 +204,27 @@ public class ResumeService {
         }
     }
 
+    private void validatePdfContainer(MultipartFile file) {
+        try (PDDocument ignored = Loader.loadPDF(file.getBytes())) {
+            // Opening the container is enough: image-only PDFs are valid uploads and remain async.
+            ignored.getNumberOfPages();
+        } catch (IOException exception) {
+            throw new BadRequestException("Resume file must be a valid PDF");
+        }
+    }
+
+    private void ensureCandidateExists(Long candidateId) {
+        userRepository
+                .findById(candidateId)
+                .orElseThrow(() -> new ResourceNotFoundException("candidate", candidateId));
+    }
+
     private String resolveFileType(String fileName, String contentType) {
-        String lowerFileName = fileName == null ? "" : fileName.toLowerCase();
+        String lowerFileName = fileName == null ? "" : fileName.toLowerCase(Locale.ROOT);
         boolean hasPdfExtension = lowerFileName.endsWith(".pdf");
         boolean hasAllowedPdfContentType =
                 contentType != null
-                        && ALLOWED_PDF_CONTENT_TYPES.contains(contentType.toLowerCase());
+                        && ALLOWED_PDF_CONTENT_TYPES.contains(contentType.toLowerCase(Locale.ROOT));
 
         if (hasPdfExtension && hasAllowedPdfContentType) {
             return "PDF";
@@ -228,22 +234,6 @@ public class ResumeService {
 
     private String buildObjectKey(Long candidateId) {
         return "resumes/" + candidateId + "/" + UUID.randomUUID() + ".pdf";
-    }
-
-    private void scheduleStorageCleanupOnRollback(
-            String filePath, AtomicBoolean storageObjectDeleted) {
-        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-            return;
-        }
-        TransactionSynchronizationManager.registerSynchronization(
-                new TransactionSynchronization() {
-                    @Override
-                    public void afterCompletion(int status) {
-                        if (status == STATUS_ROLLED_BACK) {
-                            deleteStoredObject(filePath, storageObjectDeleted);
-                        }
-                    }
-                });
     }
 
     private void deleteStoredObject(String filePath, AtomicBoolean storageObjectDeleted) {

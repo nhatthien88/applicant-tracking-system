@@ -2,6 +2,7 @@ package com.tnt.hire_vn.security.auth.service;
 
 import com.tnt.hire_vn.common.exception.ConflictException;
 import com.tnt.hire_vn.common.exception.TooManyRequestsException;
+import com.tnt.hire_vn.common.persistence.UniqueConstraintViolationDetector;
 import com.tnt.hire_vn.security.auth.dto.AuthResponse;
 import com.tnt.hire_vn.security.auth.dto.LoginRequest;
 import com.tnt.hire_vn.security.auth.dto.RegisterRequest;
@@ -14,6 +15,7 @@ import com.tnt.hire_vn.user.enums.UserRole;
 import com.tnt.hire_vn.user.repository.UserProfileRepository;
 import com.tnt.hire_vn.user.repository.UserRepository;
 import jakarta.transaction.Transactional;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -26,6 +28,8 @@ import org.springframework.stereotype.Service;
 @Service
 @RequiredArgsConstructor
 public class AuthService {
+    private static final Set<String> USER_EMAIL_CONSTRAINTS = Set.of("uc_users_email");
+
     private final AuthenticationManager authenticationManager;
     private final JwtService jwtService;
     private final JwtProperties jwtProperties;
@@ -89,7 +93,7 @@ public class AuthService {
                         .isActive(true)
                         .build();
 
-        User savedUser = userRepository.save(user);
+        User savedUser = saveUserOrThrowDuplicate(user, normalizedEmail);
         UserProfile userProfile =
                 UserProfile.builder().user(savedUser).fullName(request.fullName().trim()).build();
 
@@ -104,5 +108,17 @@ public class AuthService {
                 savedUser.getRole(),
                 accessToken,
                 jwtProperties.tokenExpiration());
+    }
+
+    private User saveUserOrThrowDuplicate(User user, String normalizedEmail) {
+        try {
+            return userRepository.saveAndFlush(user);
+        } catch (org.springframework.dao.DataIntegrityViolationException exception) {
+            if (UniqueConstraintViolationDetector.isExpectedUniqueViolation(
+                    exception, USER_EMAIL_CONSTRAINTS)) {
+                throw new ConflictException("Email already exists: " + normalizedEmail);
+            }
+            throw exception;
+        }
     }
 }

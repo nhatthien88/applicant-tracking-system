@@ -62,6 +62,9 @@ logs/
 uploads/
 tmp/
 
+# Local API smoke requests
+docs/kiem-thu/*.local.http
+
 # Test coverage
 coverage/
 

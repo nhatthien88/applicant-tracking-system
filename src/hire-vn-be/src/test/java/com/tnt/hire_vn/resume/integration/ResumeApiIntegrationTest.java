@@ -28,6 +28,7 @@ import com.tnt.hire_vn.security.jwt.JwtService;
 import com.tnt.hire_vn.security.userdetails.CustomUserDetails;
 import com.tnt.hire_vn.storage.StorageService;
 import com.tnt.hire_vn.support.AbstractPostgresIntegrationTest;
+import com.tnt.hire_vn.support.PdfTestData;
 import com.tnt.hire_vn.user.entity.User;
 import com.tnt.hire_vn.user.enums.UserRole;
 import com.tnt.hire_vn.user.repository.UserRepository;
@@ -55,7 +56,7 @@ class ResumeApiIntegrationTest extends AbstractPostgresIntegrationTest {
 
     private static final Instant DELETED_AT = Instant.parse("2026-01-01T00:00:00Z");
 
-    private static final byte[] PDF_BYTES = "%PDF-1.4 test resume".getBytes(StandardCharsets.UTF_8);
+    private static final byte[] PDF_BYTES = PdfTestData.textPdf("Candidate resume");
 
     @Autowired private MockMvc mockMvc;
 
@@ -181,6 +182,62 @@ class ResumeApiIntegrationTest extends AbstractPostgresIntegrationTest {
         assertEquals(0, resumeRepository.count());
 
         assertEquals(0, resumeParseJobRepository.count());
+    }
+
+    @Test
+    void uploadResume_withFakePdfBytes_shouldRejectBeforeStorageOrPersistence() throws Exception {
+        User candidate = createUser("candidate.fake-pdf@example.com", UserRole.CANDIDATE);
+        MockMultipartFile file =
+                new MockMultipartFile(
+                        "file",
+                        "fake.pdf",
+                        "application/pdf",
+                        "this is not a PDF container".getBytes(StandardCharsets.UTF_8));
+
+        uploadResume(candidate, file)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.error.message").value("Resume file must be a valid PDF"));
+
+        assertEquals(0, resumeRepository.count());
+        assertEquals(0, resumeParseJobRepository.count());
+        verify(storageService, org.mockito.Mockito.never())
+                .upload(anyString(), any(InputStream.class), anyLong(), eq("application/pdf"));
+    }
+
+    @Test
+    void uploadResume_withMalformedPdfContainer_shouldRejectBeforeStorageOrPersistence()
+            throws Exception {
+        User candidate = createUser("candidate.malformed-pdf@example.com", UserRole.CANDIDATE);
+        MockMultipartFile file =
+                new MockMultipartFile(
+                        "file",
+                        "malformed.pdf",
+                        "application/pdf",
+                        "%PDF-1.7\nnot-a-complete-pdf".getBytes(StandardCharsets.UTF_8));
+
+        uploadResume(candidate, file)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.error.message").value("Resume file must be a valid PDF"));
+
+        assertEquals(0, resumeRepository.count());
+        assertEquals(0, resumeParseJobRepository.count());
+        verify(storageService, org.mockito.Mockito.never())
+                .upload(anyString(), any(InputStream.class), anyLong(), eq("application/pdf"));
+    }
+
+    @Test
+    void uploadResume_withValidEmptyPdf_shouldBeAcceptedWithoutTextExtraction() throws Exception {
+        User candidate = createUser("candidate.empty-pdf@example.com", UserRole.CANDIDATE);
+        MockMultipartFile file =
+                new MockMultipartFile(
+                        "file", "scanned.pdf", "application/pdf", PdfTestData.emptyPdf());
+
+        uploadResume(candidate, file).andExpect(status().isCreated());
+
+        assertEquals(1, resumeRepository.count());
+        assertEquals(1, resumeParseJobRepository.count());
     }
 
     @Test
